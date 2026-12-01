@@ -2290,6 +2290,12 @@ namespace bgfx
 						const bool hasInstanceId = !bx::strFind(input, "gl_InstanceID").isEmpty();
 						const bool hasViewportId = !bx::strFind(input, "gl_ViewportIndex").isEmpty();
 						const bool hasLayerId    = !bx::strFind(input, "gl_Layer").isEmpty();
+						const bool hasPointSize  = !bx::findIdentifierMatch(input, "gl_PointSize").isEmpty();
+
+						const bool pointSizeBuiltin = false
+							|| ShadingLang::SpirV == profile->lang
+							|| ShadingLang::Metal == profile->lang
+							;
 
 						bx::StringView brace = bx::strFind(bx::StringView(entry.getPtr(), shader.getTerm() ), "{");
 						if (!brace.isEmpty() )
@@ -2361,9 +2367,24 @@ namespace bgfx
 							}
 						}
 
+						if (hasPointSize && pointSizeBuiltin)
+						{
+							preprocessor.writef(
+								"\t[[vk::builtin(\"PointSize\")]] float gl_PointSize : PSIZE;\n"
+								"#define gl_PointSize _varying_.gl_PointSize\n"
+								);
+						}
+
 						preprocessor.writef(
 							"};\n"
 							);
+
+						if (hasPointSize && !pointSizeBuiltin)
+						{
+							preprocessor.writef(
+								"static float gl_PointSize;\n"
+								);
+						}
 
 						preprocessor.writef("#define void_main() \\\n");
 						preprocessor.writef("Output main(");
