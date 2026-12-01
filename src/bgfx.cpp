@@ -2334,6 +2334,16 @@ namespace bgfx
 		}
 
 		BX_TRACE("");
+		BX_TRACE("Supported swap chain color spaces:");
+		for (uint32_t ii = 0; ii < ColorSpace::Count; ++ii)
+		{
+			BX_TRACE("\t[%c] %s"
+				, g_caps.colorSpace[ii] ? 'x' : ' '
+				, getName(ColorSpace::Enum(ii) )
+				);
+		}
+
+		BX_TRACE("");
 		BX_TRACE("NDC depth [%d, 1], origin %s left."
 			, g_caps.homogeneousDepth ? -1 : 0
 			, g_caps.originBottomLeft ? "bottom" : "top"
@@ -2350,12 +2360,13 @@ namespace bgfx
 		BX_UNUSED(reset, flags, msaa);
 
 		BX_TRACE("Reset back-buffer swap chain:");
-		BX_TRACE("\t%dx%d, formatColor: %s, formatDepthStencil: %s, numBackBuffers: %d, maxFrameLatency: %d"
+		BX_TRACE("\t%dx%d, formatColor: %s, colorSpace: %s, formatDepthStencil: %s, numBackBuffers: %d, maxFrameLatency: %d"
 			, _swapChain.width
 			, _swapChain.height
 			, TextureFormat::Count == _swapChain.formatColor
 				? "*default*"
 				: bimg::getName(bimg::TextureFormat::Enum(_swapChain.formatColor) )
+			, getName(_swapChain.colorSpace)
 			, TextureFormat::Count == _swapChain.formatDepthStencil
 				? "*default*"
 				: bimg::getName(bimg::TextureFormat::Enum(_swapChain.formatDepthStencil) )
@@ -2462,6 +2473,22 @@ namespace bgfx
 	const char* getName(TextureFormat::Enum _fmt)
 	{
 		return bimg::getName(bimg::TextureFormat::Enum(_fmt));
+	}
+
+	static const char* s_colorSpaceName[] =
+	{
+		"sRGB",
+		"Display P3",
+		"scRGB",
+		"BT.2100 PQ",
+		"BT.2100 HLG",
+		"*default*",
+	};
+	static_assert(BX_COUNTOF(s_colorSpaceName) == ColorSpace::Count+1);
+
+	const char* getName(ColorSpace::Enum _colorSpace)
+	{
+		return s_colorSpaceName[bx::min<uint32_t>(_colorSpace, ColorSpace::Count)];
 	}
 
 	const char* getName(UniformHandle _handle)
@@ -2772,6 +2799,7 @@ namespace bgfx
 			);
 
 		m_init.swapChain.formatColor = formatColor;
+		m_init.swapChain.colorSpace  = checkSwapChainColorSpace(m_init.swapChain.colorSpace);
 
 		dumpCaps();
 
@@ -4824,6 +4852,7 @@ namespace bgfx
 		, height(0)
 		, flags(BGFX_SWAP_CHAIN_NONE)
 		, formatColor(TextureFormat::Count)
+		, colorSpace(ColorSpace::Count)
 		, formatDepthStencil(TextureFormat::Count)
 		, depth(BGFX_INVALID_HANDLE)
 		, numBackBuffers(0)
@@ -4931,6 +4960,7 @@ namespace bgfx
 		}
 
 		bx::memSet(&g_caps, 0, sizeof(g_caps) );
+		g_caps.colorSpace[ColorSpace::Srgb] = true;
 		g_caps.limits.maxDrawCalls = BX_ENABLED(BGFX_CONFIG_DYNAMIC_FRAME_STORAGE)
 			? BGFX_CONFIG_MAX_DRAW_CALLS
 			: init.limits.numDrawCalls
@@ -7510,6 +7540,7 @@ namespace bgfx
 			, _desc.width
 			, _desc.height
 			);
+		BX_ASSERT(_desc.colorSpace <= ColorSpace::Count, "Invalid swap chain color space %d.", _desc.colorSpace);
 		BX_ASSERT(_desc.formatColor == TextureFormat::Count || bimg::isColor(bimg::TextureFormat::Enum(_desc.formatColor) )
 			, "Invalid texture format for color (%s)."
 			, bimg::getName(bimg::TextureFormat::Enum(_desc.formatColor) )

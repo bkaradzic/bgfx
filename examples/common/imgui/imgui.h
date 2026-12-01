@@ -38,6 +38,8 @@ void imguiEndFrame();
 
 void imguiSetSwapChainFlags(uint32_t _flags);
 
+void imguiSetSwapChainColorSpace(bgfx::ColorSpace::Enum _colorSpace);
+
 bgfx::FrameBufferHandle imguiGetFrameBuffer(const ImGuiViewport* _viewport);
 
 struct ImguiOutput
@@ -47,6 +49,8 @@ struct ImguiOutput
 		Srgb,
 		Linear,
 		Pq,
+		Hlg,
+		DisplayP3,
 
 		Count
 	};

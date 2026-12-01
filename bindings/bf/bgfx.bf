@@ -2424,6 +2424,41 @@ public static class bgfx
 	}
 	
 	[AllowDuplicates]
+	public enum ColorSpace : uint32
+	{
+		/// <summary>
+		/// sRGB: BT.709 primaries, sRGB transfer function.
+		/// </summary>
+		Srgb,
+	
+		/// <summary>
+		/// Display P3: P3 primaries, D65 white point, sRGB transfer function.
+		/// </summary>
+		DisplayP3,
+	
+		/// <summary>
+		/// scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+		/// brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+		/// Needs floating point color format (`TextureFormat::RGBA16F`).
+		/// </summary>
+		ScRgb,
+	
+		/// <summary>
+		/// HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+		/// 10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+		/// </summary>
+		Bt2100Pq,
+	
+		/// <summary>
+		/// HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+		/// least 10-bit color format (`TextureFormat::RGB10A2`).
+		/// </summary>
+		Bt2100Hlg,
+	
+		Count
+	}
+	
+	[AllowDuplicates]
 	public enum BackbufferRatio : uint32
 	{
 		/// <summary>
@@ -2766,6 +2801,7 @@ public static class bgfx
 		public uint8 numGPUs;
 		public GPU[4] gpu;
 		public Limits limits;
+		public uint8[5] colorSpace;
 		public uint32[105] formats;
 		public uint32[3] codecs;
 	}
@@ -2795,6 +2831,7 @@ public static class bgfx
 		public uint32 height;
 		public uint32 flags;
 		public TextureFormat formatColor;
+		public ColorSpace colorSpace;
 		public TextureFormat formatDepthStencil;
 		public TextureHandle depth;
 		public uint8 numBackBuffers;

@@ -1477,6 +1477,29 @@ pub const UniformFreq = enum(c_int) {
     Count
 };
 
+pub const ColorSpace = enum(c_int) {
+    /// sRGB: BT.709 primaries, sRGB transfer function.
+    Srgb,
+
+    /// Display P3: P3 primaries, D65 white point, sRGB transfer function.
+    DisplayP3,
+
+    /// scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+    /// brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+    /// Needs floating point color format (`TextureFormat::RGBA16F`).
+    ScRgb,
+
+    /// HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+    /// 10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+    Bt2100Pq,
+
+    /// HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+    /// least 10-bit color format (`TextureFormat::RGB10A2`).
+    Bt2100Hlg,
+
+    Count
+};
+
 pub const BackbufferRatio = enum(c_int) {
     /// Equal to the main window's backbuffer.
     Equal,
@@ -1708,6 +1731,7 @@ pub const Caps = extern struct {
         numGPUs: u8,
         gpu: [4]GPU,
         limits: Limits,
+        colorSpace: [5]bool,
         formats: [105]u32,
         codecs: [3]u32,
     };
@@ -1731,6 +1755,7 @@ pub const Caps = extern struct {
         height: u32,
         flags: u32,
         formatColor: TextureFormat,
+        colorSpace: ColorSpace,
         formatDepthStencil: TextureFormat,
         depth: TextureHandle,
         numBackBuffers: u8,

@@ -957,6 +957,7 @@ WGPU_IMPORT
 			, m_callbackMode(WGPUCallbackMode_AllowProcessEvents)
 			, m_timedWaitAny(true)
 			, m_diagnostics(BGFX_DIAGNOSTIC_NONE)
+			, m_reset(BGFX_RESET_NONE)
 			, m_maxAnisotropy(1)
 			, m_wireframe(false)
 			, m_mipGen(NULL)
@@ -3528,8 +3529,15 @@ WGPU_IMPORT
 				invalidateBindGroupCache();
 			}
 
+			uint32_t flags = _reset & ~(0
+				| BGFX_RESET_SUSPEND
+				| BGFX_RESET_MAXANISOTROPY
+				);
+
 			if (!m_backBuffer.isSwapChain() )
 			{
+				m_reset = flags & ~BGFX_RESET_INTERNAL_FORCE;
+
 				if (m_mainSwapChain.width  != _swapChain.width
 				||  m_mainSwapChain.height != _swapChain.height)
 				{
@@ -3545,20 +3553,9 @@ WGPU_IMPORT
 				return suspended;
 			}
 
-			uint32_t flags = _reset & ~(0
-				| BGFX_RESET_SUSPEND
-				| BGFX_RESET_MAXANISOTROPY
-				);
-
 			if (false
-			||  m_mainSwapChain.formatColor        != _swapChain.formatColor
-			||  m_mainSwapChain.formatDepthStencil != _swapChain.formatDepthStencil
-			||  m_mainSwapChain.width              != _swapChain.width
-			||  m_mainSwapChain.height             != _swapChain.height
-			||  m_mainSwapChain.nwh                != _swapChain.nwh
-			||  m_mainSwapChain.ndt                != _swapChain.ndt
-			||  m_mainSwapChain.flags              != _swapChain.flags
-			||  m_reset              != flags
+			||  m_mainSwapChain != _swapChain
+			||  m_reset         != flags
 				)
 			{
 				flags &= ~BGFX_RESET_INTERNAL_FORCE;
@@ -6334,6 +6331,36 @@ WGPU_IMPORT
 		return _format;
 	}
 
+	struct PresentMode
+	{
+		WGPUPresentMode mode;
+		bool            vsync;
+	};
+
+	static const PresentMode s_presentMode[] =
+	{
+		{ WGPUPresentMode_Fifo,        true  },
+		{ WGPUPresentMode_FifoRelaxed, true  },
+		{ WGPUPresentMode_Immediate,   false },
+		{ WGPUPresentMode_Mailbox,     false },
+	};
+
+	WGPUPresentMode findSurfaceCapsPresentMode(const WGPUSurfaceCapabilities& _surfaceCaps, bool _vsync)
+	{
+		for (const PresentMode& presentMode : s_presentMode)
+		{
+			for (uint32_t ii = 0; ii < _surfaceCaps.presentModeCount && presentMode.vsync == _vsync; ++ii)
+			{
+				if (presentMode.mode == _surfaceCaps.presentModes[ii])
+				{
+					return presentMode.mode;
+				}
+			}
+		}
+
+		return WGPUPresentMode_Fifo;
+	}
+
 	WGPUTextureFormat findSurfaceCapsFormat(const WGPUSurfaceCapabilities& _surfaceCaps, WGPUTextureFormat _requestedFormat)
 	{
 		for (uint32_t ii = 0; ii < _surfaceCaps.formatCount; ++ii)
@@ -6451,6 +6478,8 @@ WGPU_IMPORT
 			: format
 			;
 
+		m_vsync = 0 != (s_renderWGPU->m_reset & BGFX_RESET_VSYNC);
+
 		m_surfaceConfig =
 		{
 			.nextInChain     = NULL,
@@ -6468,7 +6497,7 @@ WGPU_IMPORT
 				? WGPUCompositeAlphaMode_Premultiplied
 				: WGPUCompositeAlphaMode_Auto
 				,
-			.presentMode     = WGPUPresentMode_Fifo,
+			.presentMode     = findSurfaceCapsPresentMode(surfaceCaps, m_vsync),
 		};
 
 		WGPU_CHECK(wgpuSurfaceConfigure(m_surface, &m_surfaceConfig) );
@@ -6897,7 +6926,16 @@ WGPU_IMPORT
 
 #if !BX_PLATFORM_EMSCRIPTEN
 		WGPU_CHECK(wgpuSurfacePresent(m_surface) );
-		acquire();
+
+		if (m_vsync != (0 != (s_renderWGPU->m_reset & BGFX_RESET_VSYNC) ) )
+		{
+			m_descPending             = m_desc;
+			m_needToRecreateSwapChain = !configure(m_desc);
+		}
+		else
+		{
+			acquire();
+		}
 #endif // !BX_PLATFORM_EMSCRIPTEN
 	}
 
@@ -8211,8 +8249,13 @@ WGPU_IMPORT
 			renderDocTriggerCapture();
 		}
 
-		for (uint32_t ii = 1, num = m_numWindows; ii < num; ++ii)
+		for (uint32_t ii = 0, num = m_numWindows; ii < num; ++ii)
 		{
+			if (!isValid(m_windows[ii]) )
+			{
+				continue;
+			}
+
 			FrameBufferWGPU& frameBuffer = getFrameBuffer(m_windows[ii]);
 
 			if (frameBuffer.m_swapChain.m_needToRecreateSwapChain)
