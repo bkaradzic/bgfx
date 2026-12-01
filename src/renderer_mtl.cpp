@@ -1026,6 +1026,14 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				| BGFX_CAPS_VERTEX_ATTRIB_UINT10
 				);
 
+			bx::memSet(g_caps.colorSpace, 0, sizeof(g_caps.colorSpace) );
+			g_caps.colorSpace[ColorSpace::Srgb] = true;
+
+			if (__builtin_available(macOS 11.0, iOS 16.0, tvOS 16.0, macCatalyst 16.0, VISION_OS_MINIMUM *) )
+			{
+				g_caps.colorSpace[ColorSpace::DisplayP3] = true;
+			}
+
 #if BX_PLATFORM_OSX
 			if (__builtin_available(macOS 11.0, *) )
 			{
@@ -1035,6 +1043,9 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				&&  1.0 < MtlObjAccess::send<double>(screen, sel_registerName("maximumPotentialExtendedDynamicRangeColorComponentValue") ) )
 				{
 					g_caps.supported |= BGFX_CAPS_HDR10;
+					g_caps.colorSpace[ColorSpace::ScRgb]     = true;
+					g_caps.colorSpace[ColorSpace::Bt2100Pq]  = true;
+					g_caps.colorSpace[ColorSpace::Bt2100Hlg] = true;
 				}
 			}
 #endif // BX_PLATFORM_OSX
@@ -2172,12 +2183,10 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 #	endif // __MAC_OS_X_VERSION_MAX_ALLOWED >= 101300
 #endif // BX_PLATFORM_OSX
 
-			if (m_mainSwapChain.width            !=  _swapChain.width
-			||  m_mainSwapChain.height           !=  _swapChain.height
-			||  m_mainSwapChain.nwh              !=  _swapChain.nwh
-			||  m_mainSwapChain.ndt              !=  _swapChain.ndt
-			||  m_mainSwapChain.flags            !=  _swapChain.flags
-			|| (m_reset&maskFlags) != (_reset&maskFlags) )
+			if (false
+			||  m_mainSwapChain    != _swapChain
+			|| (m_reset&maskFlags) != (_reset&maskFlags)
+			   )
 			{
 				m_mainSwapChain = _swapChain;
 				m_reset         = _reset;
@@ -5283,6 +5292,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 	SwapChainMtl::~SwapChainMtl()
 	{
 		releaseTransparent();
+		releaseColorSpace();
 
 		MTL_RELEASE(m_metalLayer, 2);
 		MTL_RELEASE_DEFERRED(m_drawable);
@@ -5392,9 +5402,29 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 #endif // BX_PLATFORM_OSX
 	}
 
+	void SwapChainMtl::releaseColorSpace()
+	{
+		if (ColorSpace::Count == m_colorSpace)
+		{
+			return;
+		}
+
+		m_colorSpace = ColorSpace::Count;
+
+		if (NULL != m_metalLayer)
+		{
+			if (__builtin_available(macOS 11.0, iOS 16.0, tvOS 16.0, macCatalyst 16.0, VISION_OS_MINIMUM *) )
+			{
+				MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setColorspace:"), (CGColorSpaceRef)NULL);
+				MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setWantsExtendedDynamicRangeContent:"), false);
+			}
+		}
+	}
+
 	void SwapChainMtl::init(void* _nwh)
 	{
 		releaseTransparent();
+		releaseColorSpace();
 
 		{
 			MTL_RELEASE(m_metalLayer, 2);
@@ -5565,31 +5595,36 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				: s_textureFormat[formatColor].fmt) )
 				;
 
-			const bool hdr10 = 0 != (_desc.flags & BGFX_SWAP_CHAIN_HDR10);
+			const ColorSpace::Enum colorSpace = getColorSpace(_desc);
 
-			if (hdr10
-			||  m_hdr10)
+			if (colorSpace != m_colorSpace)
 			{
 				if (__builtin_available(macOS 11.0, iOS 16.0, tvOS 16.0, macCatalyst 16.0, VISION_OS_MINIMUM *) )
 				{
-					CFStringRef colorSpaceName = !hdr10 ? NULL
-						: TextureFormat::RGB10A2 == formatColor ? kCGColorSpaceITUR_2100_PQ
-						: TextureFormat::RGBA16F == formatColor ? kCGColorSpaceExtendedLinearSRGB
-						: NULL
-						;
+					CFStringRef colorSpaceName = NULL;
 
-					CGColorSpaceRef colorSpace = NULL != colorSpaceName
+					switch (colorSpace)
+					{
+					case ColorSpace::Srgb:      colorSpaceName = kCGColorSpaceSRGB;               break;
+					case ColorSpace::DisplayP3: colorSpaceName = kCGColorSpaceDisplayP3;          break;
+					case ColorSpace::ScRgb:     colorSpaceName = kCGColorSpaceExtendedLinearSRGB; break;
+					case ColorSpace::Bt2100Pq:  colorSpaceName = kCGColorSpaceITUR_2100_PQ;       break;
+					case ColorSpace::Bt2100Hlg: colorSpaceName = kCGColorSpaceITUR_2100_HLG;      break;
+					default:                                                                      break;
+					}
+
+					CGColorSpaceRef cgColorSpace = NULL != colorSpaceName
 						? CGColorSpaceCreateWithName(colorSpaceName)
 						: NULL
 						;
 
-					MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setColorspace:"), colorSpace);
-					MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setWantsExtendedDynamicRangeContent:"), NULL != colorSpace);
+					MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setColorspace:"), cgColorSpace);
+					MtlObjAccess::send<void>(m_metalLayer, sel_registerName("setWantsExtendedDynamicRangeContent:"), isHdr(colorSpace) );
 
-					CGColorSpaceRelease(colorSpace);
+					CGColorSpaceRelease(cgColorSpace);
 				}
 
-				m_hdr10 = hdr10;
+				m_colorSpace = colorSpace;
 			}
 
 			const bool transparent = 0 != (_desc.flags & BGFX_SWAP_CHAIN_TRANSPARENT_BACKBUFFER);
@@ -6721,13 +6756,15 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 		m_colorPalette = _render->m_colorPalette;
 
-		if (NULL == m_commandBuffer)
-		{
-			m_commandBuffer = m_cmd.alloc();
-		}
-
 		if (_render->m_capture)
 		{
+			if (NULL != m_commandBuffer)
+			{
+				endBlitEncoding();
+				m_cmd.kick(false, true);
+				m_commandBuffer = NULL;
+			}
+
 			MTL::CaptureManager* captureMgr = getSharedCaptureManager();
 			MTL::CaptureDescriptor* captureDesc = newCaptureDescriptor();
 			captureDesc->setCaptureObject( (MTL::Device*)m_device);
@@ -6760,6 +6797,11 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			}
 
 			MTL_RELEASE_I(captureDesc);
+		}
+
+		if (NULL == m_commandBuffer)
+		{
+			m_commandBuffer = m_cmd.alloc();
 		}
 
 		BGFX_MTL_PROFILER_BEGIN_LITERAL("rendererSubmit", kColorFrame);
@@ -8286,15 +8328,6 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		m_renderTargetWidth  = 0;
 		m_renderTargetHeight = 0;
 
-		if (_render->m_capture)
-		{
-			MTL::CaptureManager* captureMgr = getSharedCaptureManager();
-			if (captureMgr->isCapturing() )
-			{
-				captureMgr->stopCapture();
-			}
-		}
-
 		for (uint32_t ii = 0, num = m_numWindows; ii < num; ++ii)
 		{
 			FrameBufferMtl& frameBuffer = getFrameBuffer(m_windows[ii]);
@@ -8344,6 +8377,16 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 			m_cmd.kick(true, false);
 			m_commandBuffer = NULL;
+		}
+
+		if (_render->m_capture)
+		{
+			MTL::CaptureManager* captureMgr = getSharedCaptureManager();
+
+			if (captureMgr->isCapturing() )
+			{
+				captureMgr->stopCapture();
+			}
 		}
 	}
 

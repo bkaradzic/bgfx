@@ -1123,6 +1123,17 @@ VK_IMPORT_DEVICE
 			;
 	}
 
+	static const VkColorSpaceKHR s_colorSpace[] =
+	{
+		VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,       // Srgb
+		VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT, // DisplayP3
+		VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT, // ScRgb
+		VK_COLOR_SPACE_HDR10_ST2084_EXT,         // Bt2100Pq
+		VK_COLOR_SPACE_HDR10_HLG_EXT,            // Bt2100Hlg
+		VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,       // Count: default
+	};
+	static_assert(BX_COUNTOF(s_colorSpace) == ColorSpace::Count+1);
+
 	VkColorSpaceKHR getHdr10ColorSpace(TextureFormat::Enum _format)
 	{
 		return TextureFormat::RGB10A2 == _format ? VK_COLOR_SPACE_HDR10_ST2084_EXT
@@ -2703,6 +2714,9 @@ VK_IMPORT_DEVICE
 					{
 						VkSurfaceKHR surface = m_backBuffer.m_swapChain.m_surface;
 
+						bx::memSet(g_caps.colorSpace, 0, sizeof(g_caps.colorSpace) );
+						g_caps.colorSpace[ColorSpace::Srgb] = true;
+
 						uint32_t numSurfaceFormats;
 						result = vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, surface, &numSurfaceFormats, NULL);
 
@@ -2729,6 +2743,14 @@ VK_IMPORT_DEVICE
 									{
 										g_caps.supported |= BGFX_CAPS_HDR10;
 									}
+								}
+
+								for (uint32_t cs = 0; cs < ColorSpace::Count; ++cs)
+								{
+									g_caps.colorSpace[cs] |= true
+										&& surfaceFormat.colorSpace == s_colorSpace[cs]
+										&& (ColorSpace::Srgb == cs || s_extension[Extension::EXT_swapchain_colorspace].m_supported)
+										;
 								}
 
 								for (uint32_t ii = TextureFormat::Unknown+1; ii < TextureFormat::UnknownDepth; ++ii)
@@ -3909,14 +3931,8 @@ VK_IMPORT_DEVICE
 			}
 
 			if (false
-			||  m_mainSwapChain.formatColor        !=  _swapChain.formatColor
-			||  m_mainSwapChain.formatDepthStencil !=  _swapChain.formatDepthStencil
-			||  m_mainSwapChain.width              !=  _swapChain.width
-			||  m_mainSwapChain.height             !=  _swapChain.height
-			||  m_mainSwapChain.nwh                !=  _swapChain.nwh
-			||  m_mainSwapChain.ndt                !=  _swapChain.ndt
-			||  m_mainSwapChain.flags              !=  _swapChain.flags
-			|| (m_reset&maskFlags)   != (_reset&maskFlags)
+			||  m_mainSwapChain    != _swapChain
+			|| (m_reset&maskFlags) != (_reset&maskFlags)
 			||  m_backBuffer.m_swapChain.m_needToRecreateSurface
 			||  m_backBuffer.m_swapChain.m_needToRecreateSwapchain
 			   )
@@ -9788,6 +9804,7 @@ VK_DESTROY
 		const bool recreateSwapchain = false
 			|| m_needToRecreateSwapchain
 			|| m_desc.formatColor      != _desc.formatColor
+			|| m_desc.colorSpace       != _desc.colorSpace
 			|| m_desc.formatDepthStencil != _desc.formatDepthStencil
 			|| m_desc.width       != _desc.width
 			|| m_desc.height      != _desc.height
@@ -10145,16 +10162,22 @@ VK_DESTROY
 
 		const bool srgb = !!(m_desc.flags & BGFX_SWAP_CHAIN_SRGB_BACKBUFFER);
 
-		const VkColorSpaceKHR hdr10ColorSpace = getHdr10ColorSpace(m_desc.formatColor);
-		const bool hdr10 = true
-			&& 0 != (m_desc.flags & BGFX_SWAP_CHAIN_HDR10)
+		const ColorSpace::Enum colorSpace = getColorSpace(m_desc);
+		const VkColorSpaceKHR wantColorSpace = s_colorSpace[colorSpace];
+		const bool hasColorSpace = true
+			&& VK_COLOR_SPACE_SRGB_NONLINEAR_KHR != wantColorSpace
 			&& s_extension[Extension::EXT_swapchain_colorspace].m_supported
-			&& VK_COLOR_SPACE_SRGB_NONLINEAR_KHR != hdr10ColorSpace
-			&& m_desc.formatColor == findSurfaceFormat(m_desc.formatColor, hdr10ColorSpace, srgb)
+			&& m_desc.formatColor == findSurfaceFormat(m_desc.formatColor, wantColorSpace, srgb)
 			;
 
-		const VkColorSpaceKHR surfaceColorSpace = hdr10
-			? hdr10ColorSpace
+		BX_WARN(hasColorSpace || VK_COLOR_SPACE_SRGB_NONLINEAR_KHR == wantColorSpace
+			, "Create swapchain: Surface has no %s format in %s color space, using sRGB instead."
+			, bimg::getName(bimg::TextureFormat::Enum(m_desc.formatColor) )
+			, getName(colorSpace)
+			);
+
+		const VkColorSpaceKHR surfaceColorSpace = hasColorSpace
+			? wantColorSpace
 			: VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
 			;
 

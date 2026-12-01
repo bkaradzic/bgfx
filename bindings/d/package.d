@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 172;
+enum uint apiVersion = 173;
 
 alias ViewID = ushort;
 
@@ -954,6 +954,33 @@ enum UniformFreq: bgfx.impl.UniformFreq.Enum{
 }
 
 /**
+Swap chain color space: the primaries and the transfer function the color
+buffer's values are presented as. The compositor takes them from there to the
+display. See: `SwapChain::colorSpace`, `Caps::colorSpace`.
+*/
+enum ColorSpace: bgfx.impl.ColorSpace.Enum{
+	srgb = bgfx.impl.ColorSpace.Enum.srgb,
+	displayP3 = bgfx.impl.ColorSpace.Enum.displayP3,
+	/**
+	scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+	brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+	Needs floating point color format (`TextureFormat::RGBA16F`).
+	*/
+	scRgb = bgfx.impl.ColorSpace.Enum.scRgb,
+	/**
+	HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+	10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+	*/
+	bt2100Pq = bgfx.impl.ColorSpace.Enum.bt2100Pq,
+	/**
+	HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+	least 10-bit color format (`TextureFormat::RGB10A2`).
+	*/
+	bt2100Hlg = bgfx.impl.ColorSpace.Enum.bt2100Hlg,
+	count = bgfx.impl.ColorSpace.Enum.count,
+}
+
+/**
 Backbuffer ratio enum.
 
 The ratio is always relative to the window bgfx was initialized with, and is
@@ -1291,6 +1318,13 @@ extern(C++, "bgfx") struct Caps{
 	Limits limits; ///Renderer runtime limits.
 	
 	/**
+	Swap chain color spaces the window bgfx was initialized with can be
+	presented in: true for each `ColorSpace::Enum` it can. `ColorSpace::Srgb`
+	always is. See: `SwapChain::colorSpace`.
+	*/
+	bool[ColorSpace.count] colorSpace;
+	
+	/**
 	Supported texture format capabilities flags:
 	  - `BGFX_CAPS_FORMAT_TEXTURE_NONE` - Texture format is not supported.
 	  - `BGFX_CAPS_FORMAT_TEXTURE_2D` - Texture format is supported.
@@ -1372,6 +1406,17 @@ extern(C++, "bgfx") struct SwapChain{
 	uint height; ///Swap chain height.
 	uint flags; ///See: `BGFX_SWAP_CHAIN_*`.
 	TextureFormat formatColor; ///Color format.
+	
+	/**
+	Color space the color buffer's values are in. `ColorSpace::Count` leaves it
+	to `BGFX_SWAP_CHAIN_HDR10` and `formatColor`: with the flag set
+	`TextureFormat::RGBA16F` is `ColorSpace::ScRgb` and `TextureFormat::RGB10A2`
+	is `ColorSpace::Bt2100Pq`, otherwise it is the platform's default (sRGB; on
+	macOS and iOS the display's own, not color managed). A color space
+	`Caps::colorSpace` doesn't have, or the window's surface has no `formatColor`
+	for, is ignored.
+	*/
+	ColorSpace colorSpace;
 	
 	/**
 	Depth/stencil format, or `TextureFormat::Count` for no depth. Ignored

@@ -1524,6 +1524,30 @@ enum UniformFreq : uint
 	COUNT
 }
 
+enum ColorSpace : uint
+{
+	// sRGB: BT.709 primaries, sRGB transfer function.
+	SRGB,
+
+	// Display P3: P3 primaries, D65 white point, sRGB transfer function.
+	DISPLAYP3,
+
+	// scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+	// brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+	// Needs floating point color format (`TextureFormat::RGBA16F`).
+	SCRGB,
+
+	// HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+	// 10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+	BT2100PQ,
+
+	// HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+	// least 10-bit color format (`TextureFormat::RGB10A2`).
+	BT2100HLG,
+
+	COUNT
+}
+
 enum BackbufferRatio : uint
 {
 	// Equal to the main window's backbuffer.
@@ -1816,6 +1840,10 @@ struct Caps
 	uint[4] gpu;
 	// Renderer runtime limits.
 	CapsLimits limits;
+	// Swap chain color spaces the window bgfx was initialized with can be
+	// presented in: true for each `ColorSpace::Enum` it can. `ColorSpace::Srgb`
+	// always is. See: `SwapChain::colorSpace`.
+	bool[5] colorSpace;
 	// Supported texture format capabilities flags:
 	//   - `BGFX_CAPS_FORMAT_TEXTURE_NONE` - Texture format is not supported.
 	//   - `BGFX_CAPS_FORMAT_TEXTURE_2D` - Texture format is supported.
@@ -1898,6 +1926,14 @@ struct SwapChain
 	uint flags;
 	// Color format.
 	TextureFormat formatColor;
+	// Color space the color buffer's values are in. `ColorSpace::Count` leaves it
+	// to `BGFX_SWAP_CHAIN_HDR10` and `formatColor`: with the flag set
+	// `TextureFormat::RGBA16F` is `ColorSpace::ScRgb` and `TextureFormat::RGB10A2`
+	// is `ColorSpace::Bt2100Pq`, otherwise it is the platform's default (sRGB; on
+	// macOS and iOS the display's own, not color managed). A color space
+	// `Caps::colorSpace` doesn't have, or the window's surface has no `formatColor`
+	// for, is ignored.
+	ColorSpace colorSpace;
 	// Depth/stencil format, or `TextureFormat::Count` for no depth. Ignored
 	// when `depth` is valid.
 	TextureFormat formatDepthStencil;

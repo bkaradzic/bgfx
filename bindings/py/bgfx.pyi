@@ -392,6 +392,26 @@ class UniformFreq(enum.IntEnum):
 	Frame = 2
 	Count = 3
 
+# Swap chain color space: the primaries and the transfer function the color
+# buffer's values are presented as. The compositor takes them from there to the
+# display. See: `SwapChain::colorSpace`, `Caps::colorSpace`.
+class ColorSpace(enum.IntEnum):
+	# sRGB: BT.709 primaries, sRGB transfer function.
+	Srgb = 0
+	# Display P3: P3 primaries, D65 white point, sRGB transfer function.
+	DisplayP3 = 1
+	# scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+	# brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+	# Needs floating point color format (`TextureFormat::RGBA16F`).
+	ScRgb = 2
+	# HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+	# 10000 cd/m^2. Needs at least 10-bit color format (`TextureFormat::RGB10A2`).
+	Bt2100Pq = 3
+	# HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+	# least 10-bit color format (`TextureFormat::RGB10A2`).
+	Bt2100Hlg = 4
+	Count = 5
+
 # Backbuffer ratio enum.
 # 
 # The ratio is always relative to the window bgfx was initialized with, and is
@@ -1362,6 +1382,10 @@ class Caps(ctypes.Structure):
 	gpu: ctypes.Array
 	# Renderer runtime limits.
 	limits: CapsLimits
+	# Swap chain color spaces the window bgfx was initialized with can be
+	# presented in: true for each `ColorSpace::Enum` it can. `ColorSpace::Srgb`
+	# always is. See: `SwapChain::colorSpace`.
+	colorSpace: ctypes.Array
 	# Supported texture format capabilities flags:
 	#   - `BGFX_CAPS_FORMAT_TEXTURE_NONE` - Texture format is not supported.
 	#   - `BGFX_CAPS_FORMAT_TEXTURE_2D` - Texture format is supported.
@@ -1438,6 +1462,14 @@ class SwapChain(ctypes.Structure):
 	flags: int
 	# Color format.
 	formatColor: int
+	# Color space the color buffer's values are in. `ColorSpace::Count` leaves it
+	# to `BGFX_SWAP_CHAIN_HDR10` and `formatColor`: with the flag set
+	# `TextureFormat::RGBA16F` is `ColorSpace::ScRgb` and `TextureFormat::RGB10A2`
+	# is `ColorSpace::Bt2100Pq`, otherwise it is the platform's default (sRGB; on
+	# macOS and iOS the display's own, not color managed). A color space
+	# `Caps::colorSpace` doesn't have, or the window's surface has no `formatColor`
+	# for, is ignored.
+	colorSpace: int
 	# Depth/stencil format, or `TextureFormat::Count` for no depth. Ignored
 	# when `depth` is valid.
 	formatDepthStencil: int

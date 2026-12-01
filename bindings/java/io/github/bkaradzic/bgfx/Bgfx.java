@@ -6316,6 +6316,62 @@ public final class Bgfx {
 	}
 
 	/**
+	 * Swap chain color space: the primaries and the transfer function the color
+	 * buffer's values are presented as. The compositor takes them from there to the
+	 * display. See: {@code SwapChain.colorSpace}, {@code Caps.colorSpace}.
+	 */
+	@NullMarked
+	public enum ColorSpace {
+		/**
+		 * sRGB: BT.709 primaries, sRGB transfer function.
+		 */
+		SRGB,
+		/**
+		 * Display P3: P3 primaries, D65 white point, sRGB transfer function.
+		 */
+		DISPLAYP3,
+		/**
+		 * scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are
+		 * brighter (HDR), values below 0.0 are colors outside of BT.709 gamut.
+		 * Needs floating point color format ({@code TextureFormat.RGBA16F}).
+		 */
+		SCRGB,
+		/**
+		 * HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is
+		 * 10000 cd/m^2. Needs at least 10-bit color format ({@code TextureFormat.RGB10A2}).
+		 */
+		BT2100PQ,
+		/**
+		 * HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at
+		 * least 10-bit color format ({@code TextureFormat.RGB10A2}).
+		 */
+		BT2100HLG,
+
+		/**
+		 * Number of native enum values.
+		 */
+		COUNT;
+
+		/**
+		 * Native C enum layout.
+		 */
+		public static final ValueLayout.OfInt LAYOUT = ValueLayout.JAVA_INT;
+		private static final ColorSpace[] VALUES = values();
+
+		/**
+		 * Returns the enum constant for a native C enum value.
+		 * @param value the native enum value
+		 * @return the matching enum constant
+		 */
+		public static ColorSpace fromValue(int value) {
+			if (value >= 0 && value < VALUES.length) {
+				return VALUES[value];
+			}
+			throw new IllegalArgumentException("Unknown ColorSpace value: " + value);
+		}
+	}
+
+	/**
 	 * Backbuffer ratio enum.
 	 * <p>
 	 * The ratio is always relative to the window bgfx was initialized with, and is
@@ -6885,6 +6941,7 @@ public final class Bgfx {
 			ValueLayout.JAVA_BYTE.withName("numGPUs"),
 			MemoryLayout.sequenceLayout(4, Bgfx.Caps.GPU.LAYOUT).withName("gpu"),
 			Bgfx.Caps.Limits.LAYOUT.withName("limits"),
+			MemoryLayout.sequenceLayout(5, ValueLayout.JAVA_BOOLEAN).withName("colorSpace"),
 			MemoryLayout.sequenceLayout(105, ValueLayout.JAVA_INT).withName("formats"),
 			MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_INT).withName("codecs"));
 		private static final VarHandle VH_RENDERERTYPE = LAYOUT.varHandle(
@@ -6905,6 +6962,8 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("gpu"));
 		private static final MethodHandle MH_LIMITS = LAYOUT.sliceHandle(
 			MemoryLayout.PathElement.groupElement("limits"));
+		private static final MethodHandle MH_COLORSPACE = LAYOUT.sliceHandle(
+			MemoryLayout.PathElement.groupElement("colorSpace"));
 		private static final MethodHandle MH_FORMATS = LAYOUT.sliceHandle(
 			MemoryLayout.PathElement.groupElement("formats"));
 		private static final MethodHandle MH_CODECS = LAYOUT.sliceHandle(
@@ -7092,6 +7151,16 @@ public final class Bgfx {
 		public Caps limits(Bgfx.Caps.Limits value) {
 			slice(MH_LIMITS, segment()).copyFrom(value.segment());
 			return this;
+		}
+
+		/**
+		 * Swap chain color spaces the window bgfx was initialized with can be
+		 * presented in: true for each {@code ColorSpace} it can. {@code ColorSpace.SRGB}
+		 * always is. See: {@code SwapChain.colorSpace}.
+		 * @return a segment view of the inline array
+		 */
+		public MemorySegment colorSpace() {
+			return slice(MH_COLORSPACE, segment());
 		}
 
 		/**
@@ -8046,6 +8115,7 @@ public final class Bgfx {
 			ValueLayout.JAVA_INT.withName("height"),
 			ValueLayout.JAVA_INT.withName("flags"),
 			ValueLayout.JAVA_INT.withName("formatColor"),
+			ValueLayout.JAVA_INT.withName("colorSpace"),
 			ValueLayout.JAVA_INT.withName("formatDepthStencil"),
 			TextureHandle.LAYOUT.withName("depth"),
 			ValueLayout.JAVA_BYTE.withName("numBackBuffers"),
@@ -8062,6 +8132,8 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("flags"));
 		private static final VarHandle VH_FORMATCOLOR = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("formatColor"));
+		private static final VarHandle VH_COLORSPACE = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("colorSpace"));
 		private static final VarHandle VH_FORMATDEPTHSTENCIL = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("formatDepthStencil"));
 		private static final MethodHandle MH_DEPTH = LAYOUT.sliceHandle(
@@ -8187,6 +8259,29 @@ public final class Bgfx {
 		 */
 		public SwapChain formatColor(TextureFormat value) {
 			VH_FORMATCOLOR.set(segment(), 0L, value.ordinal());
+			return this;
+		}
+
+		/**
+		 * Color space the color buffer's values are in. {@code ColorSpace.COUNT} leaves it
+		 * to {@code BGFX_SWAP_CHAIN_HDR10} and {@code formatColor}: with the flag set
+		 * {@code TextureFormat.RGBA16F} is {@code ColorSpace.SCRGB} and {@code TextureFormat.RGB10A2}
+		 * is {@code ColorSpace.BT2100PQ}, otherwise it is the platform's default (sRGB; on
+		 * macOS and iOS the display's own, not color managed). A color space
+		 * {@code Caps.colorSpace} doesn't have, or the window's surface has no {@code formatColor}
+		 * for, is ignored.
+		 * @return the field value
+		 */
+		public ColorSpace colorSpace() {
+			return ColorSpace.fromValue((int) VH_COLORSPACE.get(segment(), 0L));
+		}
+
+		/**
+		 * Sets the native {@code colorSpace} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public SwapChain colorSpace(ColorSpace value) {
+			VH_COLORSPACE.set(segment(), 0L, value.ordinal());
 			return this;
 		}
 

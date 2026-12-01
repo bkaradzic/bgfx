@@ -687,6 +687,7 @@ namespace wgpu {
 			, m_formatDepthStencil(uint8_t(TextureFormat::Count) )
 			, m_readable(false)
 			, m_premultipliedAlpha(false)
+			, m_vsync(false)
 			, m_needToRecreateSwapChain(false)
 		{
 			bx::memSet(&m_descPending, 0, sizeof(m_descPending) );
@@ -719,6 +720,7 @@ namespace wgpu {
 		uint8_t m_formatDepthStencil;
 		bool m_readable;
 		bool m_premultipliedAlpha;
+		bool m_vsync;
 		bool m_needToRecreateSwapChain;
 	};
 

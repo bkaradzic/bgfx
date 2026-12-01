@@ -83,6 +83,9 @@ identical to their ``BGFX_RESET_*`` counterparts, so main's flags round-trip los
 .. doxygendefine:: BGFX_SWAP_CHAIN_HIDPI
 .. doxygendefine:: BGFX_SWAP_CHAIN_TRANSPARENT_BACKBUFFER
 
+.. doxygenstruct:: bgfx::ColorSpace
+    :members:
+
 .. doxygenstruct:: bgfx::SwapChain
     :members:
 

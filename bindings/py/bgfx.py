@@ -201,6 +201,14 @@ class UniformFreq(enum.IntEnum):
 	Frame = 2
 	Count = 3
 
+class ColorSpace(enum.IntEnum):
+	Srgb = 0
+	DisplayP3 = 1
+	ScRgb = 2
+	Bt2100Pq = 3
+	Bt2100Hlg = 4
+	Count = 5
+
 class BackbufferRatio(enum.IntEnum):
 	Equal = 0
 	Half = 1
@@ -899,6 +907,7 @@ Caps._fields_ = [
 	("numGPUs", ctypes.c_uint8),
 	("gpu", (CapsGPU * 4)),
 	("limits", CapsLimits),
+	("colorSpace", (ctypes.c_bool * 5)),
 	("formats", (ctypes.c_uint32 * 105)),
 	("codecs", (ctypes.c_uint32 * 3)),
 ]
@@ -922,6 +931,7 @@ SwapChain._fields_ = [
 	("height", ctypes.c_uint32),
 	("flags", ctypes.c_uint32),
 	("formatColor", ctypes.c_int),
+	("colorSpace", ctypes.c_int),
 	("formatDepthStencil", ctypes.c_int),
 	("depth", TextureHandle),
 	("numBackBuffers", ctypes.c_uint8),

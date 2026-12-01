@@ -1602,7 +1602,7 @@ namespace bgfx { namespace d3d12
 				m_scd.nwh             = _init.swapChain.nwh;
 				m_scd.ndt             = _init.swapChain.ndt;
 				m_scd.windowed        = true;
-				m_scd.hdr10           = 0 != (_init.swapChain.flags & BGFX_SWAP_CHAIN_HDR10);
+				m_scd.colorSpace      = getColorSpace(_init.swapChain);
 
 				m_backBufferColorIdx = m_scd.bufferCount-1;
 
@@ -3573,14 +3573,10 @@ namespace bgfx { namespace d3d12
 				| BGFX_RESET_LOW_LATENCY_MASK
 				);
 
-			if (m_mainSwapChain.width              !=  _swapChain.width
-			||  m_mainSwapChain.height             !=  _swapChain.height
-			||  m_mainSwapChain.formatColor        !=  _swapChain.formatColor
-			||  m_mainSwapChain.formatDepthStencil !=  _swapChain.formatDepthStencil
-			||  m_mainSwapChain.nwh                !=  _swapChain.nwh
-			||  m_mainSwapChain.ndt                !=  _swapChain.ndt
-			||  m_mainSwapChain.flags              !=  _swapChain.flags
-			|| (m_reset&maskFlags)   != (_reset&maskFlags) )
+			if (false
+			||  m_mainSwapChain    != _swapChain
+			|| (m_reset&maskFlags) != (_reset&maskFlags)
+			   )
 			{
 				uint32_t flags = _reset & (~BGFX_RESET_INTERNAL_FORCE);
 
@@ -3609,7 +3605,7 @@ namespace bgfx { namespace d3d12
 					: DXGI_ALPHA_MODE_IGNORE
 					;
 				m_scd.format = s_textureFormat[_swapChain.formatColor].m_fmt;
-				m_scd.hdr10  = 0 != (_swapChain.flags & BGFX_SWAP_CHAIN_HDR10);
+				m_scd.colorSpace = getColorSpace(_swapChain);
 
 				preReset();
 
@@ -8931,7 +8927,7 @@ namespace bgfx { namespace d3d12
 		scd.nwh        = m_desc.nwh;
 		scd.ndt        = m_desc.ndt;
 		scd.sampleDesc = s_msaa[(m_desc.flags&BGFX_SWAP_CHAIN_MSAA_MASK)>>BGFX_SWAP_CHAIN_MSAA_SHIFT];
-		scd.hdr10      = 0 != (m_desc.flags & BGFX_SWAP_CHAIN_HDR10);
+		scd.colorSpace = getColorSpace(m_desc);
 		scd.alphaMode  = (m_desc.flags & BGFX_SWAP_CHAIN_TRANSPARENT_BACKBUFFER)
 			? DXGI_ALPHA_MODE_PREMULTIPLIED
 			: DXGI_ALPHA_MODE_IGNORE
