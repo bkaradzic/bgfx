@@ -3044,7 +3044,21 @@ namespace bgfx { namespace gl
 
 				g_caps.limits.maxTextureSize     = uint32_t(glGet(GL_MAX_TEXTURE_SIZE) );
 				g_caps.limits.maxTextureLayers   = uint16_t(bx::max(glGet(GL_MAX_ARRAY_TEXTURE_LAYERS), 1) );
-				g_caps.limits.maxComputeBindings = computeSupport ? BGFX_MAX_COMPUTE_BINDINGS : 0;
+				g_caps.limits.maxComputeBindings = 0;
+
+				if (computeSupport)
+				{
+					const GLint maxStorageBlocks = bx::min(
+						  glGet(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
+						, glGet(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+						);
+
+					g_caps.limits.maxComputeBindings = 0 < maxStorageBlocks
+						? bx::min<uint32_t>(BGFX_MAX_COMPUTE_BINDINGS, uint32_t(maxStorageBlocks) )
+						: BGFX_MAX_COMPUTE_BINDINGS
+						;
+				}
+
 				g_caps.limits.maxVertexStreams   = BGFX_CONFIG_MAX_VERTEX_STREAMS;
 				g_caps.limits.maxVertexAttributes = uint32_t(glGet(GL_MAX_VERTEX_ATTRIBS) );
 				g_caps.limits.maxInstanceData    = bx::min<uint32_t>(g_caps.limits.maxInstanceData, g_caps.limits.maxVertexAttributes);
