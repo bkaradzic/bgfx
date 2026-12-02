@@ -1102,8 +1102,9 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				, VISION_OS_MINIMUM *
 				);
 
-			// R8Unorm_sRGB / RG8Unorm_sRGB are unsupported on Mac (non-Apple) GPUs.
-			if (!m_device->supportsFamily(MTL::GPUFamilyApple1) )
+			// R8Unorm_sRGB / RG8Unorm_sRGB are unsupported on Mac (non-Apple) GPUs and in Simulator.
+			if (!m_device->supportsFamily(MTL::GPUFamilyApple1)
+			||  BX_ENABLED(TARGET_OS_SIMULATOR) )
 			{
 				s_textureFormat[TextureFormat::R8 ].fmtSrgb = MTL::PixelFormatInvalid;
 				s_textureFormat[TextureFormat::RG8].fmtSrgb = MTL::PixelFormatInvalid;
