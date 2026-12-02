@@ -1371,6 +1371,65 @@ VK_IMPORT_DEVICE
 		return false;
 	}
 
+	uint32_t getPhysicalDeviceRank(VkPhysicalDevice _physicalDevice, uint32_t _instanceApiVersion, bool _canPresent)
+	{
+		VkPhysicalDeviceProperties pdp;
+		vkGetPhysicalDeviceProperties(_physicalDevice, &pdp);
+
+		VkDriverId driverId = VkDriverId(0);
+
+		if (true
+		&&  NULL != vkGetPhysicalDeviceProperties2KHR
+		&&  VK_API_VERSION_1_2 <= _instanceApiVersion
+		&&  VK_API_VERSION_1_2 <= pdp.apiVersion
+		   )
+		{
+			VkPhysicalDeviceDriverProperties driverProperties =
+			{
+				.sType              = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES,
+				.pNext              = NULL,
+				.driverID           = VkDriverId(0),
+				.driverName         = {},
+				.driverInfo         = {},
+				.conformanceVersion = {},
+			};
+
+			VkPhysicalDeviceProperties2 pdp2 =
+			{
+				.sType      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+				.pNext      = &driverProperties,
+				.properties = {},
+			};
+
+			vkGetPhysicalDeviceProperties2KHR(_physicalDevice, &pdp2);
+			driverId = driverProperties.driverID;
+		}
+
+		const bool layered = false
+			|| VK_DRIVER_ID_MESA_DOZEN                    == driverId
+			|| VK_DRIVER_ID_MESA_VENUS                    == driverId
+			|| VK_DRIVER_ID_MESA_GFXSTREAM                == driverId
+			|| VK_DRIVER_ID_VULKAN_SC_EMULATION_ON_VULKAN == driverId
+			;
+
+		uint32_t rank = 0;
+
+		switch (pdp.deviceType)
+		{
+		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   rank = 0; break;
+		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: rank = 1; break;
+		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    rank = 2; break;
+		case VK_PHYSICAL_DEVICE_TYPE_CPU:            rank = 8; break;
+		default:                                     rank = 3; break;
+		}
+
+		rank += layered                             ?  4 : 0;
+		rank += !_canPresent                        ? 16 : 0;
+		rank += VK_API_VERSION_1_1 > pdp.apiVersion ? 32 : 0;
+
+		return rank;
+	}
+
 	struct TextureVK;
 
 	struct RendererContextVK : public RendererContextI
@@ -1767,24 +1826,32 @@ VK_IMPORT_INSTANCE
 					goto error;
 				}
 
-				VkPhysicalDevice physicalDevices[4];
+				if (0 == numPhysicalDevices)
+				{
+					BX_TRACE("Init error: No physical devices.");
+					goto error;
+				}
+
+				constexpr uint32_t kMaxPhysicalDevices = 16;
+
+				VkPhysicalDevice physicalDevices[kMaxPhysicalDevices];
 				numPhysicalDevices = bx::min<uint32_t>(numPhysicalDevices, BX_COUNTOF(physicalDevices) );
 				result = vkEnumeratePhysicalDevices(m_instance
 					, &numPhysicalDevices
 					, physicalDevices
 					);
 
-				if (VK_SUCCESS != result)
+				if (VK_SUCCESS    != result
+				&&  VK_INCOMPLETE != result)
 				{
 					BX_TRACE("Init error: vkEnumeratePhysicalDevices failed %d: %s.", result, getName(result) );
 					goto error;
 				}
 
-				Extension physicalDeviceExtensions[4][Extension::Count];
+				Extension physicalDeviceExtensions[kMaxPhysicalDevices][Extension::Count];
 
-				uint32_t physicalDeviceIdx         = UINT32_MAX;
-				uint32_t fallbackPhysicalDeviceIdx = UINT32_MAX;
-				bool matchedPhysicalDevice         = false;
+				uint32_t physicalDeviceIdx = UINT32_MAX;
+				bool matchedPhysicalDevice = false;
 
 				VkSurfaceKHR surface = VK_NULL_HANDLE;
 
@@ -1805,8 +1872,34 @@ VK_IMPORT_INSTANCE
 					}
 				}
 
+				uint32_t physicalDeviceOrder[kMaxPhysicalDevices];
+				uint32_t physicalDeviceRank[kMaxPhysicalDevices];
+				bool physicalDevicePresent[kMaxPhysicalDevices];
+
 				for (uint32_t ii = 0; ii < numPhysicalDevices; ++ii)
 				{
+					physicalDevicePresent[ii] = false
+						|| VK_NULL_HANDLE == surface
+						|| canPresent(physicalDevices[ii], surface)
+						;
+
+					const uint32_t rank = getPhysicalDeviceRank(physicalDevices[ii], m_instanceApiVersion, physicalDevicePresent[ii]);
+
+					uint32_t jj = ii;
+					for (; 0 < jj && physicalDeviceRank[jj-1] > rank; --jj)
+					{
+						physicalDeviceRank[jj]  = physicalDeviceRank[jj-1];
+						physicalDeviceOrder[jj] = physicalDeviceOrder[jj-1];
+					}
+
+					physicalDeviceRank[jj]  = rank;
+					physicalDeviceOrder[jj] = ii;
+				}
+
+				for (uint32_t order = 0; order < numPhysicalDevices; ++order)
+				{
+					const uint32_t ii = physicalDeviceOrder[order];
+
 					VkPhysicalDeviceProperties pdp;
 					if (vkGetPhysicalDeviceProperties2KHR) {
 						VkPhysicalDeviceProperties2KHR pdp2;
@@ -1831,22 +1924,25 @@ VK_IMPORT_INSTANCE
 					BX_TRACE("\t      VendorId: %x", pdp.vendorID);
 					BX_TRACE("\t      DeviceId: %x", pdp.deviceID);
 					BX_TRACE("\t          Type: %d", pdp.deviceType);
+					BX_TRACE("\t          Rank: %d", physicalDeviceRank[order]);
 
 					if (VK_PHYSICAL_DEVICE_TYPE_CPU == pdp.deviceType)
 					{
 						pdp.vendorID = BGFX_PCI_ID_SOFTWARE_RASTERIZER;
 					}
 
-					g_caps.gpu[ii].vendorId = uint16_t(pdp.vendorID);
-					g_caps.gpu[ii].deviceId = uint16_t(pdp.deviceID);
-					++g_caps.numGPUs;
+					if (g_caps.numGPUs < BX_COUNTOF(g_caps.gpu) )
+					{
+						g_caps.gpu[g_caps.numGPUs].vendorId = uint16_t(pdp.vendorID);
+						g_caps.gpu[g_caps.numGPUs].deviceId = uint16_t(pdp.deviceID);
+						++g_caps.numGPUs;
+					}
 
 					if (VK_API_VERSION_1_1 > pdp.apiVersion)
 					{
 						BX_TRACE("\tSkipped: Vulkan 1.1 or newer is required.");
 					}
-					else if (VK_NULL_HANDLE != surface
-					&&  !canPresent(physicalDevices[ii], surface) )
+					else if (!physicalDevicePresent[ii])
 					{
 						BX_TRACE("\tSkipped: Can't present to the window.");
 					}
@@ -1855,25 +1951,12 @@ VK_IMPORT_INSTANCE
 					&&   (BGFX_PCI_ID_NONE == g_caps.vendorId || pdp.vendorID == g_caps.vendorId)
 					&&   (               0 == g_caps.deviceId || pdp.deviceID == g_caps.deviceId) )
 					{
-						if (pdp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
-						||  pdp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
-						{
-							fallbackPhysicalDeviceIdx = ii;
-						}
-
 						physicalDeviceIdx     = ii;
 						matchedPhysicalDevice = true;
 					}
 					else if (UINT32_MAX == physicalDeviceIdx)
 					{
-						if (pdp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
-						{
-							fallbackPhysicalDeviceIdx = ii;
-						}
-						else if (pdp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-						{
-							physicalDeviceIdx = ii;
-						}
+						physicalDeviceIdx = ii;
 					}
 
 					VkPhysicalDeviceMemoryProperties pdmp;
@@ -1912,10 +1995,7 @@ VK_IMPORT_INSTANCE
 
 				if (UINT32_MAX == physicalDeviceIdx)
 				{
-					physicalDeviceIdx = UINT32_MAX == fallbackPhysicalDeviceIdx
-						? 0
-						: fallbackPhysicalDeviceIdx
-						;
+					physicalDeviceIdx = physicalDeviceOrder[0];
 				}
 
 				m_physicalDevice = physicalDevices[physicalDeviceIdx];
@@ -9847,6 +9927,8 @@ VK_DESTROY
 					if (VK_SUCCESS != result)
 					{
 						BX_TRACE("Surface lost.");
+						m_needToRecreateSurface   = true;
+						m_needToRecreateSwapchain = true;
 						return;
 					}
 				}

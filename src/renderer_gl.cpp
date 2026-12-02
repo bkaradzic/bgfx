@@ -6119,6 +6119,7 @@ namespace bgfx { namespace gl
 	{
 		m_id           = glCreateProgram();
 		m_fragDataMask = _fsh.m_fragDataMask;
+		m_pointSize    = _vsh.m_pointSize;
 		BX_TRACE("Program create: GL%d: GL%d, GL%d", m_id, _vsh.m_id, _fsh.m_id);
 
 		const uint64_t id = (uint64_t(_vsh.m_hash)<<32) | _fsh.m_hash;
@@ -8235,6 +8236,11 @@ namespace bgfx { namespace gl
 
 		bx::StringView code( (const char*)reader.getDataPtr(), shaderSize);
 
+		m_pointSize = true
+			&& GL_VERTEX_SHADER == m_type
+			&& !bx::findIdentifierMatch(code, "gl_PointSize").isEmpty()
+			;
+
 		if (GL_FRAGMENT_SHADER == m_type)
 		{
 			const bx::StringView fragData = bx::strFind(code, "bgfx_FragData[");
@@ -10142,6 +10148,7 @@ namespace bgfx { namespace gl
 		char viewName[BGFX_CONFIG_MAX_VIEW_NAME] = "";
 		FrameBufferHandle fbh = { BGFX_CONFIG_MAX_FRAME_BUFFERS };
 		bool currentDepthClamp = false; // GL default: depth clipping on (WebGPU unclippedDepth = false).
+		bool currentPointSize  = false;
 		int32_t currentPolygonOffsetConstant = 0;
 		float   currentPolygonOffsetSlope    = 0.0f;
 		float   currentPolygonOffsetClamp    = 0.0f;
@@ -10151,6 +10158,11 @@ namespace bgfx { namespace gl
 		if (s_extension[Extension::ARB_depth_clamp].m_supported)
 		{
 			GL_CHECK(glDisable(GL_DEPTH_CLAMP) );
+		}
+
+		if constexpr (!BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
+		{
+			GL_CHECK(glDisable(GL_PROGRAM_POINT_SIZE) );
 		}
 
 		UniformCacheState ucs(_render);
@@ -11023,6 +11035,22 @@ namespace bgfx { namespace gl
 					viewState.setPredefined<1>(this, view, *renderView, program, _render, draw);
 
 					setDrawBuffers(program.m_fragDataMask);
+
+					if constexpr (!BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
+					{
+						if (currentPointSize != program.m_pointSize)
+						{
+							currentPointSize = program.m_pointSize;
+							if (currentPointSize)
+							{
+								GL_CHECK(glEnable(GL_PROGRAM_POINT_SIZE) );
+							}
+							else
+							{
+								GL_CHECK(glDisable(GL_PROGRAM_POINT_SIZE) );
+							}
+						}
+					}
 
 					{
 						GLbitfield barrier = 0;
