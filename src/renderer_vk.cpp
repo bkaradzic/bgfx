@@ -10542,8 +10542,14 @@ VK_DESTROY
 
 		for (uint32_t ii = 0; ii < kMaxBackBuffers; ++ii)
 		{
-			if (VK_SUCCESS != vkCreateSemaphore(device, &sci, allocatorCb, &m_presentDoneSemaphore[ii])
-			||  VK_SUCCESS != vkCreateSemaphore(device, &sci, allocatorCb, &m_renderDoneSemaphore[ii]) )
+			result = vkCreateSemaphore(device, &sci, allocatorCb, &m_presentDoneSemaphore[ii]);
+
+			if (VK_SUCCESS == result)
+			{
+				result = vkCreateSemaphore(device, &sci, allocatorCb, &m_renderDoneSemaphore[ii]);
+			}
+
+			if (VK_SUCCESS != result)
 			{
 				BX_TRACE("Create swapchain error: vkCreateSemaphore failed %d: %s.", result, getName(result) );
 				return result;
