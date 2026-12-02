@@ -9991,8 +9991,27 @@ VK_DESTROY
 				}
 			}
 
-			VK_CHECK(createAttachments(_commandBuffer) );
-			VK_CHECK(createFrameBuffer() );
+			VkResult result = createAttachments(_commandBuffer);
+
+			if (VK_SUCCESS == result)
+			{
+				result = createFrameBuffer();
+			}
+
+			if (VK_SUCCESS != result)
+			{
+				BX_TRACE("Swap chain update failed: creating attachments / frame buffers failed %d: %s.", result, getName(result) );
+
+				releaseFrameBuffer();
+				releaseAttachments();
+				releaseSwapChain();
+
+				m_sci.oldSwapchain = VK_NULL_HANDLE;
+				s_renderVK->kick(true);
+
+				m_needToRecreateSwapchain = true;
+				return;
+			}
 		}
 	}
 
