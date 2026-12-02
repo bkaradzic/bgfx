@@ -1156,6 +1156,30 @@ namespace bgfx { namespace gl
 		return 0;
 	}
 
+	static uint32_t getGLVersion(const bx::StringView& _str, const bx::StringView& _prefix)
+	{
+		const bx::StringView prefix = bx::strFind(_str, _prefix);
+
+		if (prefix.isEmpty() )
+		{
+			return 0;
+		}
+
+		bx::Scanner scanner(bx::StringView(prefix.getTerm(), _str.getTerm() ) );
+
+		uint32_t major = 0;
+		uint32_t minor = 0;
+
+		if (!bx::fromString(&major, scanner.acceptWhile(bx::isNumeric) )
+		||  scanner.accept('.').isEmpty()
+		||  !bx::fromString(&minor, scanner.accept(bx::isNumeric) ) )
+		{
+			return 0;
+		}
+
+		return major*10 + minor;
+	}
+
 	void dumpExtensions(const char* _extensions)
 	{
 		if (NULL != _extensions)
@@ -2322,6 +2346,7 @@ namespace bgfx { namespace gl
 			, m_textureSwizzleSupport(false)
 			, m_timerQuerySupport(false)
 			, m_essl310Support(false)
+			, m_gles31Support(BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31) )
 			, m_occlusionQuerySupport(false)
 			, m_conservativeRasterSupport(false)
 			, m_flip(false)
@@ -2384,16 +2409,8 @@ namespace bgfx { namespace gl
 
 			if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
 			{
-				const bx::StringView essl = bx::strFind(m_glslVersion, "GLSL ES ");
-
-				if (!essl.isEmpty() )
-				{
-					const char* ver = essl.getTerm();
-					m_essl310Support = false
-						|| ver[0] >  '3'
-						|| (ver[0] == '3' && ver[1] == '.' && ver[2] >= '1')
-						;
-				}
+				m_essl310Support = 31 <= getGLVersion(m_glslVersion, "GLSL ES ");
+				m_gles31Support |= 31 <= getGLVersion(m_version,     "OpenGL ES ");
 			}
 
 			for (uint32_t ii = 0; ii < BX_COUNTOF(s_vendorIds); ++ii)
@@ -2466,7 +2483,7 @@ namespace bgfx { namespace gl
 				^ (uint64_t(getGLStringHash(GL_VERSION ) )<<16)
 				;
 
-			if (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31)
+			if (m_gles31Support
 			&&  0 == bx::strCmp(m_vendor, "Imagination Technologies")
 			&&  !bx::strFind(m_version, "(SDK 3.5@3510720)").isEmpty() )
 			{
@@ -2780,7 +2797,7 @@ namespace bgfx { namespace gl
 				}
 
 				const bool computeSupport = false
-					|| !!(BGFX_CONFIG_RENDERER_OPENGLES >= 31)
+					|| m_gles31Support
 					|| s_extension[Extension::ARB_compute_shader].m_supported
 					;
 
@@ -2914,7 +2931,7 @@ namespace bgfx { namespace gl
 					|| s_extension[Extension::ARB_draw_indirect      ].m_supported
 					|| s_extension[Extension::ARB_multi_draw_indirect].m_supported
 					|| s_extension[Extension::EXT_multi_draw_indirect].m_supported
-					|| (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31) // Core since ES 3.1.
+					|| (m_gles31Support // Core since ES 3.1.
 						&& NULL != glDrawArraysIndirect
 						&& NULL != glDrawElementsIndirect
 						)
@@ -2969,7 +2986,7 @@ namespace bgfx { namespace gl
 					: NULL
 					;
 
-				if (!BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31)
+				if (!m_gles31Support
 				&&  !s_extension[Extension::ARB_texture_multisample].m_supported)
 				{
 					glSampleMaski = NULL;
@@ -3000,7 +3017,7 @@ namespace bgfx { namespace gl
 				m_depthStencilTexturingSupported = false
 					|| s_extension[Extension::ARB_stencil_texturing].m_supported
 					|| BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL)
-					|| BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31)
+					|| m_gles31Support
 					;
 
 				m_blitFboSupported     = !m_blitSupported && BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES);
@@ -5812,6 +5829,7 @@ namespace bgfx { namespace gl
 		bool m_textureSwizzleSupport;
 		bool m_timerQuerySupport;
 		bool m_essl310Support;
+		bool m_gles31Support;
 		bool m_occlusionQuerySupport;
 		bool m_conservativeRasterSupport;
 		bool m_imageLoadStoreSupport;
@@ -10207,7 +10225,7 @@ namespace bgfx { namespace gl
 		const bool blendIndependentSupported = 0 != (g_caps.supported & BGFX_CAPS_BLEND_INDEPENDENT);
 		const bool computeSupported = false
 			|| (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGL) && s_extension[Extension::ARB_compute_shader].m_supported)
-			||  BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES >= 31)
+			||  m_gles31Support
 			;
 		const uint32_t maxComputeBindings = g_caps.limits.maxComputeBindings;
 
