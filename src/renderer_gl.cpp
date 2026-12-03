@@ -9102,6 +9102,7 @@ namespace bgfx { namespace gl
 			}
 		}
 
+		GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[0]) );
 		GL_CHECK(glInvalidateFramebuffer(GL_FRAMEBUFFER, idx, buffers) );
 	}
 

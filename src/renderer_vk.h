@@ -230,6 +230,8 @@
 			VK_IMPORT_DEVICE_FUNC(true,  vkCmdBeginDebugUtilsLabelEXT);               \
 			VK_IMPORT_DEVICE_FUNC(true,  vkCmdEndDebugUtilsLabelEXT);                 \
 			VK_IMPORT_DEVICE_FUNC(true,  vkCmdInsertDebugUtilsLabelEXT);              \
+			/* VK_KHR_create_renderpass2 */                                           \
+			VK_IMPORT_DEVICE_FUNC(true,  vkCreateRenderPass2KHR);                     \
 			/* VK_KHR_draw_indirect_count */                                          \
 			VK_IMPORT_DEVICE_FUNC(true,  vkCmdDrawIndirectCountKHR);                  \
 			VK_IMPORT_DEVICE_FUNC(true,  vkCmdDrawIndexedIndirectCountKHR);           \
@@ -968,10 +970,17 @@ VK_DESTROY_FUNC(DescriptorSet);
 			, m_nwh(NULL)
 			, m_needPresent(false)
 			, m_needResolve(false)
+			, m_resolved(0)
 			, m_framebuffer(VK_NULL_HANDLE)
 			, m_currentFramebuffer(VK_NULL_HANDLE)
+			, m_numResolveFramebuffers(0)
 		{
 			m_resolveArea.clear();
+
+			for (uint32_t ii = 0; ii < BX_COUNTOF(m_resolveImageViews); ++ii)
+			{
+				m_resolveImageViews[ii] = VK_NULL_HANDLE;
+			}
 		}
 
 		void create(uint8_t _num, const Attachment* _attachment);
@@ -983,7 +992,9 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void preReset();
 		void postReset();
 
-		VkRenderPass getRenderPass(uint16_t _clearFlags) const;
+		VkRenderPass getRenderPass(uint16_t _clearFlags, uint16_t _resolve = 0) const;
+
+		VkFramebuffer getFramebuffer(uint16_t _resolve);
 
 		void resolve();
 
@@ -1013,6 +1024,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void* m_nwh;
 		bool  m_needPresent;
 		bool  m_needResolve;
+		uint16_t m_resolved;
 
 		VkImageView   m_textureImageViews[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
 		VkFramebuffer m_framebuffer;
@@ -1021,6 +1033,16 @@ VK_DESTROY_FUNC(DescriptorSet);
 		MsaaSamplerVK m_sampler;
 
 		VkFramebuffer m_currentFramebuffer;
+
+		struct ResolveFramebuffer
+		{
+			VkFramebuffer m_framebuffer;
+			uint16_t      m_resolve;
+		};
+
+		VkImageView        m_resolveImageViews[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+		ResolveFramebuffer m_resolveFramebuffer[4];
+		uint8_t            m_numResolveFramebuffers;
 	};
 
 	struct CommandQueueVK

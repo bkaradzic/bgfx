@@ -4942,10 +4942,7 @@ namespace bgfx { namespace d3d12
 				height = m_scd.height;
 			}
 
-			if (0      == _rect.m_x
-			&&  0      == _rect.m_y
-			&&  width  == _rect.m_width
-			&&  height == _rect.m_height)
+			if (_rect.contains(Rect(0, 0, bx::narrowCast<uint16_t>(width), bx::narrowCast<uint16_t>(height) ) ) )
 			{
 				clear(_clear, _palette);
 			}
@@ -8510,12 +8507,12 @@ namespace bgfx { namespace d3d12
 				resolveFormat = useSrgb ? tfi.m_fmtSrgb : tfi.m_fmt;
 			}
 
-			const bool whole = true
-				&& 0 == _rect.m_x
-				&& 0 == _rect.m_y
-				&& _rect.m_width  >= bx::max<uint32_t>(m_width  >> _mip, 1)
-				&& _rect.m_height >= bx::max<uint32_t>(m_height >> _mip, 1)
-				;
+			const bool whole = _rect.contains(Rect(
+				  0
+				, 0
+				, bx::narrowCast<uint16_t>(bx::max<uint32_t>(m_width  >> _mip, 1) )
+				, bx::narrowCast<uint16_t>(bx::max<uint32_t>(m_height >> _mip, 1) )
+				) );
 
 			ID3D12GraphicsCommandList1* commandList1 = NULL;
 

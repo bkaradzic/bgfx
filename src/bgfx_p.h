@@ -609,6 +609,19 @@ namespace bgfx
 				;
 		}
 
+		bool contains(const Rect& _other) const
+		{
+			return false
+				|| _other.isZeroArea()
+				|| (true
+				&&  m_x <= _other.m_x
+				&&  m_y <= _other.m_y
+				&&  m_x + m_width  >= _other.m_x + _other.m_width
+				&&  m_y + m_height >= _other.m_y + _other.m_height
+				   )
+				;
+		}
+
 		void set(int16_t _x, int16_t _y, uint16_t _width, uint16_t _height)
 		{
 			m_x      = _x;
