@@ -153,7 +153,7 @@
 		WGPU_IMPORT_FUNC(false, DevicePushErrorScope);                              \
 		WGPU_IMPORT_FUNC(false, DeviceSetLabel);                                    \
 		WGPU_IGNORE_____(false, DeviceSetLoggingCallback);                          \
-		WGPU_IGNORE_____(false, DeviceTick);                                        \
+		WGPU_IMPORT_FUNC(true,  DeviceTick);                                        \
 		WGPU_IGNORE_____(false, DeviceValidateTextureDescriptor);                   \
 		WGPU_IMPORT_FUNC(false, DeviceAddRef);                                      \
 		WGPU_IMPORT_FUNC(false, DeviceRelease);                                     \
@@ -808,6 +808,7 @@ namespace wgpu {
 		WGPUCommandEncoder alloc();
 		void kick();
 		void wait();
+		void flush();
 		void frame();
 
 		void writeBuffer(WGPUBuffer _buffer, uint64_t _bufferOffset, const void* _data, size_t _size) const;

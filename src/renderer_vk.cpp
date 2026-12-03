@@ -2352,11 +2352,6 @@ VK_IMPORT_INSTANCE
 						: 0)
 					;
 
-				m_variableRateShadingSupported = true
-					&& s_extension[Extension::KHR_fragment_shading_rate].m_supported
-					&& NULL != vkCmdSetFragmentShadingRateKHR
-					;
-
 				const uint32_t maxAttachments = bx::min<uint32_t>(
 					  m_deviceProperties.limits.maxFragmentOutputAttachments
 					, m_deviceProperties.limits.maxColorAttachments
@@ -2691,6 +2686,11 @@ VK_IMPORT_DEVICE
 				&& s_extension[Extension::KHR_create_renderpass2   ].m_supported
 				&& s_extension[Extension::KHR_depth_stencil_resolve].m_supported
 				&& NULL != vkCreateRenderPass2KHR
+				;
+
+			m_variableRateShadingSupported = true
+				&& s_extension[Extension::KHR_fragment_shading_rate].m_supported
+				&& NULL != vkCmdSetFragmentShadingRateKHR
 				;
 
 			m_lowLatencySupported = true
@@ -4117,7 +4117,8 @@ VK_IMPORT_DEVICE
 					for (uint32_t ii = 0; ii < frameBuffer.m_numTh; ++ii)
 					{
 						if (frameBuffer.m_attachment[ii].handle.idx == _handle.idx
-						&&  0 == (frameBuffer.m_resolved & (1<<ii) ) )
+						&&  0 == (frameBuffer.m_resolved & (1<<ii) )
+						&&  0 == (m_textures[_handle.idx].m_flags & BGFX_TEXTURE_RT_TRANSIENT) )
 						{
 							_flags = frameBuffer.m_attachment[ii].flags;
 							return true;
@@ -4509,7 +4510,7 @@ VK_IMPORT_DEVICE
 			}
 		}
 
-		VkResult getRenderPass(uint8_t _num, const VkFormat* _formats, const VkImageAspectFlags* _aspects, const bool* _resolve, VkSampleCountFlagBits _samples, uint16_t _clearFlags, uint8_t _depthFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey)
+		VkResult getRenderPass(uint8_t _num, const VkFormat* _formats, const VkImageAspectFlags* _aspects, const bool* _resolve, VkSampleCountFlagBits _samples, uint16_t _clearFlags, uint8_t _depthFlags, ::VkRenderPass* _outRenderPass, uint32_t* _outHashKey, const bool* _transient = NULL)
 		{
 			VkResult result = VK_SUCCESS;
 
@@ -4524,9 +4525,17 @@ VK_IMPORT_DEVICE
 			hash.add(_formats, sizeof(VkFormat) * _num);
 			hash.add(_clearFlags);
 			hash.add(_depthFlags);
+			hash.add(uint8_t(0
+				| (NULL != _resolve   ? 1 : 0)
+				| (NULL != _transient ? 2 : 0)
+				) );
 			if (NULL != _resolve)
 			{
 				hash.add(_resolve, sizeof(bool) * _num);
+			}
+			if (NULL != _transient)
+			{
+				hash.add(_transient, sizeof(bool) * _num);
 			}
 			uint32_t hashKey = hash.end();
 
@@ -4585,7 +4594,16 @@ VK_IMPORT_DEVICE
 					colorAr[numColorAr].attachment = ii;
 					ad[numColorAr].loadOp = 0 != (_clearFlags & BGFX_CLEAR_COLOR) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 
-					if (BGFX_CLEAR_NONE != (_clearFlags & (BGFX_CLEAR_DISCARD_COLOR_0 << ii) ) )
+					const bool transient = NULL != _transient && _transient[ii];
+
+					if (transient
+					&&  VK_ATTACHMENT_LOAD_OP_LOAD == ad[numColorAr].loadOp)
+					{
+						ad[numColorAr].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+					}
+
+					if (transient
+					||  BGFX_CLEAR_NONE != (_clearFlags & (BGFX_CLEAR_DISCARD_COLOR_0 << ii) ) )
 					{
 						ad[numColorAr].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 					}
@@ -4617,6 +4635,15 @@ VK_IMPORT_DEVICE
 					ad[ii].stencilStoreOp = 0 != (_clearFlags & BGFX_CLEAR_DISCARD_STENCIL) ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
 					ad[ii].initialLayout  = layout;
 					ad[ii].finalLayout    = layout;
+
+					if (NULL != _transient
+					&&  _transient[ii])
+					{
+						ad[ii].loadOp         = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].loadOp        ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].loadOp;
+						ad[ii].stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].stencilLoadOp ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].stencilLoadOp;
+						ad[ii].storeOp        = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+						ad[ii].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+					}
 
 					depthAr.layout     = layout;
 					depthAr.attachment = ii;
@@ -4833,6 +4860,8 @@ VK_IMPORT_DEVICE
 			VkFormat formats[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
 			VkImageAspectFlags aspects[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
 			bool resolve[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+			bool transient[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+			bool anyTransient = false;
 			VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 			uint8_t depthFlags = 0;
 
@@ -4842,6 +4871,8 @@ VK_IMPORT_DEVICE
 				formats[ii] = texture.getViewFormat(_attachments[ii].flags, BGFX_ATTACHMENT_SRGB);
 				aspects[ii] = texture.m_aspectFlags;
 				resolve[ii] = 0 != (_resolve & (1<<ii) );
+				transient[ii] = 0 != (texture.m_flags & BGFX_TEXTURE_RT_TRANSIENT);
+				anyTransient |= transient[ii];
 				samples = texture.m_sampler.Sample;
 
 				if (0 != (texture.m_aspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) ) )
@@ -4850,15 +4881,14 @@ VK_IMPORT_DEVICE
 				}
 			}
 
-			return getRenderPass(_num, formats, aspects, 0 != _resolve ? resolve : NULL, samples, _clearFlags, depthFlags, _outRenderPass, _outHashKey);
+			return getRenderPass(_num, formats, aspects, 0 != _resolve ? resolve : NULL, samples, _clearFlags, depthFlags, _outRenderPass, _outHashKey, anyTransient ? transient : NULL);
 		}
 
 		uint16_t getResolveMask(const FrameBufferVK& _frameBuffer, const Rect& _renderArea, uint16_t& _clearFlags) const
 		{
 			uint16_t resolve = 0;
 
-			if (_frameBuffer.isSwapChain()
-			||  0 == (_clearFlags & BGFX_CLEAR_DISCARD_MASK) )
+			if (_frameBuffer.isSwapChain() )
 			{
 				return resolve;
 			}
@@ -4876,6 +4906,19 @@ VK_IMPORT_DEVICE
 					: BGFX_CLEAR_DISCARD_COLOR_0<<ii
 					;
 
+				if (0 != (texture.m_flags & BGFX_TEXTURE_RT_TRANSIENT) )
+				{
+					const bool readOnly = depthStencil
+						&& isReadOnlyDepthStencilLayout(getDepthAttachmentLayout(texture.m_aspectFlags, at.flags) )
+						;
+
+					resolve |= VK_NULL_HANDLE != texture.m_singleMsaaImage && !readOnly
+						? 1<<ii
+						: 0
+						;
+					continue;
+				}
+
 				if (0 == (_clearFlags & discard)
 				||  VK_NULL_HANDLE == texture.m_singleMsaaImage)
 				{
@@ -4888,7 +4931,6 @@ VK_IMPORT_DEVICE
 					&& covered
 					&& bx::EncodingType::Int  != encoding
 					&& bx::EncodingType::Uint != encoding
-					&& 0 == (at.flags & BGFX_ATTACHMENT_AUTO_GEN_MIPS)
 					&& (!depthStencil
 					|| (m_depthResolveSupported
 					&&  0 != (texture.m_aspectFlags & VK_IMAGE_ASPECT_DEPTH_BIT)
@@ -8761,6 +8803,36 @@ VK_DESTROY
 			: ici.mipLevels
 			;
 
+		const VkImageUsageFlags usage = ici.usage;
+		const bx::EncodingType::Enum encoding = bx::EncodingType::Enum(bimg::getBlockInfo(bimg::TextureFormat::Enum(m_requestedFormat) ).encoding);
+
+		const bool transient = true
+			&& 0 != (m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+			&& 0 == (m_flags & BGFX_TEXTURE_MSAA_SAMPLE)
+			&& 0 == _external
+			&& 1  < m_sampler.Count
+			&& 0 != (usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) )
+			&& (!needResolve
+			|| (0 != (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+			&&  bx::EncodingType::Int  != encoding
+			&&  bx::EncodingType::Uint != encoding)
+			|| (0 != (usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+			&&  0 != (m_aspectFlags & VK_IMAGE_ASPECT_DEPTH_BIT)
+			&&  s_renderVK->m_depthResolveSupported) )
+			;
+
+		if (transient)
+		{
+			ici.usage = 0
+				| (usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) )
+				| VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT
+				;
+		}
+		else
+		{
+			m_flags &= ~BGFX_TEXTURE_RT_TRANSIENT;
+		}
+
 		BX_ASSERT(1 == m_sampler.Count || ici.mipLevels <= 1
 			, "Can't create multisample image with mip chain."
 			);
@@ -8787,7 +8859,16 @@ VK_DESTROY
 			VkMemoryRequirements imageMemReq;
 			vkGetImageMemoryRequirements(device, m_textureImage, &imageMemReq);
 
-			result = s_renderVK->allocateDeviceLocalMemory(&imageMemReq, MemoryKindVK::Image, &m_textureDeviceMem);
+			result = transient
+				? s_renderVK->allocateMemory(&imageMemReq, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT, &m_textureDeviceMem, false)
+				: VK_ERROR_UNKNOWN
+				;
+
+			if (VK_SUCCESS != result)
+			{
+				result = s_renderVK->allocateDeviceLocalMemory(&imageMemReq, MemoryKindVK::Image, &m_textureDeviceMem);
+			}
+
 			if (VK_SUCCESS != result)
 			{
 				BX_TRACE("Create texture image error: allocateMemory failed %d: %s.", result, getName(result) );
@@ -8810,6 +8891,7 @@ VK_DESTROY
 		if (needResolve)
 		{
 			VkImageCreateInfo ici_resolve = ici;
+			ici_resolve.usage     = usage;
 			ici_resolve.samples   = s_msaa[0].Sample;
 			ici_resolve.mipLevels = m_numMips;
 			ici_resolve.flags    |= cubeFlag;
@@ -9349,18 +9431,28 @@ VK_DESTROY
 		}
 	}
 
-	void TextureVK::resolve(VkCommandBuffer _commandBuffer, uint8_t _resolve, uint32_t _layer, uint32_t _numLayers, uint32_t _mip, const Rect& _rect)
+	void TextureVK::resolve(VkCommandBuffer _commandBuffer, uint8_t _resolve, uint32_t _layer, uint32_t _numLayers, uint32_t _mip, const Rect& _rect, bool _resolved)
 	{
 		BGFX_PROFILER_SCOPE("TextureVK::resolve", kColorResource);
 
 		const bool needResolve = VK_NULL_HANDLE != m_singleMsaaImage;
 
+		const bool autoGenMips = true
+			&& 0 != (_resolve & BGFX_ATTACHMENT_AUTO_GEN_MIPS)
+			&& 0 == (m_flags  & BGFX_TEXTURE_RT_WRITE_ONLY)
+			&& (_mip + 1) < m_numMips
+			;
+
+		if (_resolved
+		&& !autoGenMips)
+		{
+			return;
+		}
+
 		const bool needMipGen = true
 			&& !needResolve
 			&& 0 != (m_flags & BGFX_TEXTURE_RT_MASK)
-			&& 0 == (m_flags & BGFX_TEXTURE_RT_WRITE_ONLY)
-			&& (_mip + 1) < m_numMips
-			&& 0 != (_resolve & BGFX_ATTACHMENT_AUTO_GEN_MIPS)
+			&& autoGenMips
 			;
 
 		const VkImageLayout oldLayout = m_currentImageLayout;
@@ -9380,7 +9472,11 @@ VK_DESTROY
 		{
 			const VkFormat resolveFormat = getViewFormat(_resolve, BGFX_ATTACHMENT_SRGB);
 
-			if (0 != (m_aspectFlags & VK_IMAGE_ASPECT_DEPTH_BIT) )
+			if (_resolved)
+			{
+				setState(_commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+			}
+			else if (0 != (m_aspectFlags & VK_IMAGE_ASPECT_DEPTH_BIT) )
 			{
 				s_renderVK->resolveDepth(_commandBuffer, *this, layer, numLayers, _mip, _rect);
 			}
@@ -9425,12 +9521,6 @@ VK_DESTROY
 					, &resolve
 					);
 			}
-
-			const bool autoGenMips = true
-				&& 0 != (_resolve & BGFX_ATTACHMENT_AUTO_GEN_MIPS)
-				&& 0 == (m_flags  & BGFX_TEXTURE_RT_WRITE_ONLY)
-				&& (_mip + 1) < m_numMips
-				;
 
 			if (autoGenMips)
 			{
@@ -9730,6 +9820,14 @@ VK_DESTROY
 			return;
 		}
 
+		if (!_singleMsaaImage
+		&&  0 != (m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+		&&  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL         != _newImageLayout
+		&&  VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL != _newImageLayout)
+		{
+			return;
+		}
+
 		VkImageLayout& currentLayout = _singleMsaaImage
 			? m_currentSingleMsaaImageLayout
 			: m_currentImageLayout
@@ -9756,6 +9854,11 @@ VK_DESTROY
 
 	void TextureVK::clear(VkCommandBuffer _commandBuffer, uint8_t _mip, uint8_t _numMips, uint16_t _layer, uint16_t _numLayers)
 	{
+		if (0 != (m_flags & BGFX_TEXTURE_RT_TRANSIENT) )
+		{
+			return;
+		}
+
 		const VkImageLayout saved = m_currentImageLayout;
 		setState(_commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
@@ -11883,11 +11986,16 @@ VK_DESTROY
 			{
 				const Attachment& at = m_attachment[ii];
 
-				if (isValid(at.handle)
-				&&  0 == (m_resolved & (1<<ii) ) )
+				if (isValid(at.handle) )
 				{
 					TextureVK& texture = s_renderVK->m_textures[at.handle.idx];
-					texture.resolve(s_renderVK->m_commandBuffer, at.flags, at.layer, at.numLayers, at.mip, rect);
+
+					const bool resolved = false
+						|| 0 != (m_resolved & (1<<ii) )
+						|| 0 != (texture.m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+						;
+
+					texture.resolve(s_renderVK->m_commandBuffer, at.flags, at.layer, at.numLayers, at.mip, rect, resolved);
 				}
 			}
 

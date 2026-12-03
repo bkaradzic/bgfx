@@ -15,7 +15,7 @@
 #ifndef BGFX_DEFINES_H_HEADER_GUARD
 #define BGFX_DEFINES_H_HEADER_GUARD
 
-#define BGFX_API_VERSION UINT32_C(173)
+#define BGFX_API_VERSION UINT32_C(174)
 
 /**
  * Color RGB/alpha/depth write. When it's not specified write will be disabled.
@@ -314,6 +314,11 @@
 #define BGFX_TEXTURE_SRGB                         UINT64_C(0x0000200000000000) //!< Sample texture as sRGB.
 #define BGFX_TEXTURE_BLIT_DST                     UINT64_C(0x0000400000000000) //!< Texture will be used as blit destination.
 #define BGFX_TEXTURE_READ_BACK                    UINT64_C(0x0000800000000000) //!< Texture will be used for read back from GPU.
+
+/// Render target's contents are kept only within a render pass:
+/// not loaded, not stored (a multisampled one is still resolved).
+/// Its memory is not allocated where the renderer can do without it.
+#define BGFX_TEXTURE_RT_TRANSIENT                 UINT64_C(0x0000010000000000)
 #define BGFX_TEXTURE_EXTERNAL_SHARED              UINT64_C(0x0001000000000000) //!< Texture is shared with other device or other process.
 
 /// Texture may be sampled and rendered with either sRGB-ness,
