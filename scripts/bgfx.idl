@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(173)
+version(174)
 
 typedef "bool"
 typedef "char"
@@ -254,6 +254,9 @@ flag.Texture { bits = 64, section = "Textures" }
 	.Srgb             (46) --- Sample texture as sRGB.
 	.BlitDst          (47) --- Texture will be used as blit destination.
 	.ReadBack         (48) --- Texture will be used for read back from GPU.
+	.RtTransient      (41) --- Render target's contents are kept only within a render pass:
+	                       --- not loaded, not stored (a multisampled one is still resolved).
+	                       --- Its memory is not allocated where the renderer can do without it.
 	.ExternalShared   (49) --- Texture is shared with other device or other process.
 	.SrgbMutable      (55) --- Texture may be sampled and rendered with either sRGB-ness,
 	                       --- not just the one implied by its format. Every bind and

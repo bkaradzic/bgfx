@@ -897,6 +897,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			, m_computeCommandEncoder(NULL)
 			, m_renderCommandEncoderFbh(BGFX_INVALID_HANDLE)
 			, m_storeDiscard(BGFX_CLEAR_NONE)
+			, m_storeTransient(BGFX_CLEAR_NONE)
 			, m_storeColor(0)
 			, m_storeColorResolve(0)
 			, m_storeDepthStencil(0)
@@ -3829,9 +3830,104 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			m_fsBuffer = NULL;
 
 			m_storeDiscard      = BGFX_CLEAR_NONE;
+			m_storeTransient    = BGFX_CLEAR_NONE;
 			m_storeColor        = 0;
 			m_storeColorResolve = 0;
 			m_storeDepthStencil = 0;
+		}
+
+		uint16_t getTransientDiscard(FrameBufferHandle _fbh) const
+		{
+			uint16_t discard = BGFX_CLEAR_NONE;
+
+			if (isValid(_fbh) )
+			{
+				const FrameBufferMtl& frameBuffer = m_frameBuffers[_fbh.idx];
+
+				if (NULL == frameBuffer.m_swapChain)
+				{
+					for (uint32_t ii = 0; ii < frameBuffer.m_num; ++ii)
+					{
+						const TextureMtl& texture = m_textures[frameBuffer.m_colorHandle[ii].idx];
+						discard |= 0 != (texture.m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+							? BGFX_CLEAR_DISCARD_COLOR_0<<ii
+							: BGFX_CLEAR_NONE
+							;
+					}
+
+					if (isValid(frameBuffer.m_depthHandle) )
+					{
+						const TextureMtl& texture = m_textures[frameBuffer.m_depthHandle.idx];
+						discard |= 0 != (texture.m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+							? BGFX_CLEAR_DISCARD_DEPTH|BGFX_CLEAR_DISCARD_STENCIL
+							: BGFX_CLEAR_NONE
+							;
+					}
+				}
+			}
+
+			return discard;
+		}
+
+		void setTransientActions(MTL::RenderPassDescriptor* _renderPassDescriptor, uint16_t _transient, bool _store)
+		{
+			for (uint32_t ii = 0; ii < g_caps.limits.maxFBAttachments; ++ii)
+			{
+				MTL::RenderPassColorAttachmentDescriptor* desc = _renderPassDescriptor->colorAttachments()->object(ii);
+
+				if (NULL != desc->texture()
+				&&  0 != (_transient & (BGFX_CLEAR_DISCARD_COLOR_0<<ii) ) )
+				{
+					if (MTL::LoadActionLoad == desc->loadAction() )
+					{
+						desc->setLoadAction(MTL::LoadActionDontCare);
+					}
+
+					if (_store)
+					{
+						desc->setStoreAction(NULL != desc->resolveTexture()
+							? MTL::StoreActionMultisampleResolve
+							: MTL::StoreActionDontCare
+							);
+					}
+				}
+			}
+
+			if (0 != (_transient & BGFX_CLEAR_DISCARD_DEPTH) )
+			{
+				MTL::RenderPassDepthAttachmentDescriptor* depthAttachment = _renderPassDescriptor->depthAttachment();
+
+				if (NULL != depthAttachment->texture() )
+				{
+					if (MTL::LoadActionLoad == depthAttachment->loadAction() )
+					{
+						depthAttachment->setLoadAction(MTL::LoadActionDontCare);
+					}
+
+					if (_store)
+					{
+						depthAttachment->setStoreAction(NULL != depthAttachment->resolveTexture()
+							? MTL::StoreActionMultisampleResolve
+							: MTL::StoreActionDontCare
+							);
+					}
+				}
+
+				MTL::RenderPassStencilAttachmentDescriptor* stencilAttachment = _renderPassDescriptor->stencilAttachment();
+
+				if (NULL != stencilAttachment->texture() )
+				{
+					if (MTL::LoadActionLoad == stencilAttachment->loadAction() )
+					{
+						stencilAttachment->setLoadAction(MTL::LoadActionDontCare);
+					}
+
+					if (_store)
+					{
+						stencilAttachment->setStoreAction(MTL::StoreActionDontCare);
+					}
+				}
+			}
 		}
 
 		void deferStoreActions(MTL::RenderPassDescriptor* _renderPassDescriptor, uint8_t& _color, uint8_t& _colorResolve, uint8_t& _depthStencil)
@@ -4112,6 +4208,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		MTL::ComputeCommandEncoder* m_computeCommandEncoder;
 		FrameBufferHandle           m_renderCommandEncoderFbh;
 		uint16_t                    m_storeDiscard;
+		uint16_t                    m_storeTransient;
 		uint8_t                     m_storeColor;
 		uint8_t                     m_storeColorResolve;
 		uint8_t                     m_storeDepthStencil;
@@ -4770,9 +4867,33 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				desc->setSampleCount(sampleCount);
 				desc->setMipmapLevelCount(1);
 
+				const bool transient = true
+					&& 0 != (m_flags & BGFX_TEXTURE_RT_TRANSIENT)
+					&& 0 == (m_flags & BGFX_TEXTURE_MSAA_SAMPLE)
+					&& s_renderMtl->m_hasCPUCacheModesAndStorageModes
+					&& s_renderMtl->m_hasStoreActionStoreAndMultisampleResolve
+					&& s_renderMtl->m_device->supportsFamily(MTL::GPUFamilyApple1)
+					;
+
+				if (!transient)
+				{
+					m_flags &= ~BGFX_TEXTURE_RT_TRANSIENT;
+				}
+
 				if (s_renderMtl->m_hasCPUCacheModesAndStorageModes)
 				{
-					desc->setStorageMode(MTL::StorageModePrivate);
+					desc->setStorageMode(transient
+						? MTL::StorageModeMemoryless
+						: MTL::StorageModePrivate
+						);
+				}
+
+				if (transient)
+				{
+					desc->setUsage(0
+						| MTL::TextureUsageRenderTarget
+						| (srgbMutable ? MTL::TextureUsagePixelFormatView : 0)
+						);
 				}
 
 				m_ptrMsaa = s_renderMtl->m_device->newTexture(desc);
@@ -4782,6 +4903,11 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				{
 					m_ptrMsaaAlt = m_ptrMsaa->newTextureView(altFormat);
 				}
+			}
+
+			if (sampleCount <= 1)
+			{
+				m_flags &= ~BGFX_TEXTURE_RT_TRANSIENT;
 			}
 
 			if (m_requestedFormat == TextureFormat::D24S8
@@ -7300,6 +7426,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 									stencilAttachment->setStoreAction(MTL::StoreActionStore);
 								}
 
+								setTransientActions(clearRenderPassDescriptor, getTransientDiscard(fbh), true);
+
 								rce = m_commandBuffer->renderCommandEncoder(clearRenderPassDescriptor);
 								setRenderCommandEncoder(rce);
 								m_renderCommandEncoderFbh = fbh;
@@ -7447,6 +7575,9 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 								renderPassDescriptor->setRasterizationRateMap(m_device->newRasterizationRateMap(rrmd) );
 							}
 
+							const uint16_t storeTransient = getTransientDiscard(fbh);
+							setTransientActions(renderPassDescriptor, storeTransient, false);
+
 							uint8_t storeColor;
 							uint8_t storeColorResolve;
 							uint8_t storeDepthStencil;
@@ -7455,6 +7586,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 							rce = m_commandBuffer->renderCommandEncoder(renderPassDescriptor);
 							setRenderCommandEncoder(rce);
 							m_renderCommandEncoderFbh = fbh;
+							m_storeTransient    = storeTransient;
 							m_storeColor        = storeColor;
 							m_storeColorResolve = storeColorResolve;
 							m_storeDepthStencil = storeDepthStencil;
@@ -7467,7 +7599,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 							rce->popDebugGroup();
 						}
 
-						m_storeDiscard = clr.m_flags & BGFX_CLEAR_DISCARD_MASK;
+						m_storeDiscard = (clr.m_flags & BGFX_CLEAR_DISCARD_MASK) | m_storeTransient;
 
 						if constexpr (BX_ENABLED(BGFX_CONFIG_DEBUG_ANNOTATION) )
 						{
