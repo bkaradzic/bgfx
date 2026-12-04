@@ -11486,7 +11486,7 @@ VK_DESTROY
 		BGFX_PROFILER_SCOPE("SwapChainVK::acquire", kColorFrame);
 
 		if (VK_NULL_HANDLE == m_swapChain
-		||  m_needToRecreateSwapchain)
+		|| (m_needToRecreateSwapchain && !m_needPresent) )
 		{
 			return false;
 		}
