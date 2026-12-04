@@ -8297,10 +8297,14 @@ namespace bgfx { namespace gl
 		{
 			bool writePointSize = false;
 
+			char* temp      = NULL;
+			char* constTemp = NULL;
+			char* ndcTemp   = NULL;
+
 			if (0 != bx::strCmp(code, "#version", 8) )
 			{
 				const int32_t tempLen = code.getLength() + (4<<10);
-				char* temp = (char*)BX_STACK_ALLOC(tempLen);
+				temp = (char*)bx::allocPtr(g_allocatorBlk, tempLen);
 				bx::StaticMemoryBlockWriter writer(temp, tempLen);
 
 				if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
@@ -8367,16 +8371,15 @@ namespace bgfx { namespace gl
 
 			{
 				const int32_t constTempLen = code.getLength() + 128;
-				char* constTemp = (char*)BX_STACK_ALLOC(constTempLen);
+				constTemp = (char*)bx::allocPtr(g_allocatorBlk, constTempLen);
 				code = patchNdcConstant(code, constTemp, constTempLen);
 
 #if BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS
-				char* ndcTemp = NULL;
 				if (GL_VERTEX_SHADER   == m_type
 				||  GL_FRAGMENT_SHADER == m_type)
 				{
 					const int32_t ndcTempLen = code.getLength() + (4<<10);
-					ndcTemp = (char*)BX_STACK_ALLOC(ndcTempLen);
+					ndcTemp = (char*)bx::allocPtr(g_allocatorBlk, ndcTempLen);
 					code = patchNdcConventions(code, m_type, writePointSize, s_renderGL->m_clipControl, ndcTemp, ndcTempLen);
 				}
 #endif // BGFX_CONFIG_GL_NORMALIZE_NDC_CONVENTIONS
@@ -8416,11 +8419,17 @@ namespace bgfx { namespace gl
 				GLsizei len;
 				GL_CHECK(glGetShaderiv(m_id, GL_TRANSLATED_SHADER_SOURCE_LENGTH_ANGLE, &len) );
 
-				char* source = (char*)BX_STACK_ALLOC(len);
+				char* source = (char*)bx::allocPtr(g_allocatorBlk, len);
 				GL_CHECK(glGetTranslatedShaderSourceANGLE(m_id, len, &len, source) );
 
 				BX_TRACE("ANGLE source (len: %d):\n%s\n####", len, source);
+
+				bx::freePtr(source);
 			}
+
+			bx::freePtr(ndcTemp);
+			bx::freePtr(constTemp);
+			bx::freePtr(temp);
 		}
 	}
 
