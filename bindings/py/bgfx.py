@@ -671,9 +671,11 @@ class PciIdFlags(enum.IntFlag):
 	Apple = 0x106b
 	Arm = 0x13b5
 	Google = 0x1ae0
+	Imagination = 0x1010
 	Intel = 0x8086
 	Microsoft = 0x1414
 	Nvidia = 0x10de
+	Qualcomm = 0x5143
 
 class CubeMapFlags(enum.IntFlag):
 	PositiveX = 0x0

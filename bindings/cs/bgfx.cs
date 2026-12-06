@@ -1492,6 +1492,11 @@ public static partial class bgfx
 		Google                 = 0x1ae0,
 	
 		/// <summary>
+		/// Imagination adapter.
+		/// </summary>
+		Imagination            = 0x1010,
+	
+		/// <summary>
 		/// Intel adapter.
 		/// </summary>
 		Intel                  = 0x8086,
@@ -1505,6 +1510,11 @@ public static partial class bgfx
 		/// NVIDIA adapter.
 		/// </summary>
 		Nvidia                 = 0x10de,
+	
+		/// <summary>
+		/// Qualcomm adapter.
+		/// </summary>
+		Qualcomm               = 0x5143,
 	}
 	
 	[Flags]

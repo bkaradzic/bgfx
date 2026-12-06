@@ -951,6 +951,9 @@ constdef PciIdFlags : inline ushort
 	// Google adapter.
 	GOOGLE                 = 0x1ae0,
 
+	// Imagination adapter.
+	IMAGINATION            = 0x1010,
+
 	// Intel adapter.
 	INTEL                  = 0x8086,
 
@@ -959,6 +962,9 @@ constdef PciIdFlags : inline ushort
 
 	// NVIDIA adapter.
 	NVIDIA                 = 0x10de,
+
+	// Qualcomm adapter.
+	QUALCOMM               = 0x5143,
 }
 
 constdef CubeMapFlags : inline uint

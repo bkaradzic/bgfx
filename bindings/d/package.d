@@ -708,9 +708,11 @@ enum PCIID: PCIID_{
 	apple               = 0x106B, ///Apple adapter.
 	arm                 = 0x13B5, ///ARM adapter.
 	google              = 0x1AE0, ///Google adapter.
+	imagination         = 0x1010, ///Imagination adapter.
 	intel               = 0x8086, ///Intel adapter.
 	microsoft           = 0x1414, ///Microsoft adapter.
 	nvidia              = 0x10DE, ///NVIDIA adapter.
+	qualcomm            = 0x5143, ///Qualcomm adapter.
 }
 
 alias CubeMap_ = ubyte;

@@ -520,9 +520,11 @@ flag.PciId { bits = 16, const, section = "Initialization and Shutdown" }
 	.Apple               (0x106b) --- Apple adapter.
 	.Arm                 (0x13b5) --- ARM adapter.
 	.Google              (0x1ae0) --- Google adapter.
+	.Imagination         (0x1010) --- Imagination adapter.
 	.Intel               (0x8086) --- Intel adapter.
 	.Microsoft           (0x1414) --- Microsoft adapter.
 	.Nvidia              (0x10de) --- NVIDIA adapter.
+	.Qualcomm            (0x5143) --- Qualcomm adapter.
 	()
 
 flag.CubeMap { bits = 8, const }

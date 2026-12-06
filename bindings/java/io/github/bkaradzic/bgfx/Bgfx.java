@@ -5319,6 +5319,11 @@ public final class Bgfx {
 		public static final short Google = (short) 0x1ae0;
 
 		/**
+		 * Imagination adapter.
+		 */
+		public static final short Imagination = (short) 0x1010;
+
+		/**
 		 * Intel adapter.
 		 */
 		public static final short Intel = (short) 0x8086;
@@ -5332,6 +5337,11 @@ public final class Bgfx {
 		 * NVIDIA adapter.
 		 */
 		public static final short Nvidia = (short) 0x10de;
+
+		/**
+		 * Qualcomm adapter.
+		 */
+		public static final short Qualcomm = (short) 0x5143;
 	}
 
 	/**
