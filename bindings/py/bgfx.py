@@ -427,6 +427,7 @@ class TextureFlags(enum.IntFlag):
 	Srgb = 0x200000000000
 	BlitDst = 0x400000000000
 	ReadBack = 0x800000000000
+	RtTransient = 0x10000000000
 	ExternalShared = 0x1000000000000
 	SrgbMutable = 0x40000000000000
 	ReservedShift = 0x3c

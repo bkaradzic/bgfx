@@ -806,6 +806,10 @@ class TextureFlags(enum.IntFlag):
 	BlitDst = 0x400000000000
 	# Texture will be used for read back from GPU.
 	ReadBack = 0x800000000000
+	# Render target's contents are kept only within a render pass:
+	# not loaded, not stored (a multisampled one is still resolved).
+	# Its memory is not allocated where the renderer can do without it.
+	RtTransient = 0x10000000000
 	# Texture is shared with other device or other process.
 	ExternalShared = 0x1000000000000
 	# Texture may be sampled and rendered with either sRGB-ness,

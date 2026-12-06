@@ -417,6 +417,30 @@ namespace bgfx { namespace d3d12
 		uint8_t m_numPredefined;
 	};
 
+	struct PipelineRequestD3D12
+	{
+		uint32_t             m_hash;
+		uint64_t             m_state;
+		uint64_t             m_stencil;
+		uint32_t             m_rgba;
+		uint32_t             m_sampleMask;
+		int32_t              m_depthBias;
+		float                m_slopeScale;
+		float                m_biasClamp;
+		FrameBufferHandle    m_fbh;
+		ProgramHandle        m_program;
+		uint8_t              m_numStreams;
+		uint8_t              m_numInstanceData;
+		bool                 m_index32;
+		bool                 m_depthClamp;
+		bool                 m_compute;
+		const VertexLayout*  m_layouts[BGFX_CONFIG_MAX_VERTEX_STREAMS];
+		void*                m_cachedData;
+		uint32_t             m_cachedSize;
+		ID3D12PipelineState* m_pso;
+		HRESULT              m_result;
+	};
+
 	struct ProgramD3D12
 	{
 		ProgramD3D12()
