@@ -34,9 +34,11 @@ Initialization and Shutdown
 .. doxygendefine:: BGFX_PCI_ID_APPLE
 .. doxygendefine:: BGFX_PCI_ID_ARM
 .. doxygendefine:: BGFX_PCI_ID_GOOGLE
+.. doxygendefine:: BGFX_PCI_ID_IMAGINATION
 .. doxygendefine:: BGFX_PCI_ID_INTEL
 .. doxygendefine:: BGFX_PCI_ID_MICROSOFT
 .. doxygendefine:: BGFX_PCI_ID_NVIDIA
+.. doxygendefine:: BGFX_PCI_ID_QUALCOMM
 
 .. doxygenstruct:: bgfx::Init
     :members:

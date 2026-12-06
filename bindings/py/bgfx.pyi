@@ -1262,12 +1262,16 @@ class PciIdFlags(enum.IntFlag):
 	Arm = 0x13b5
 	# Google adapter.
 	Google = 0x1ae0
+	# Imagination adapter.
+	Imagination = 0x1010
 	# Intel adapter.
 	Intel = 0x8086
 	# Microsoft adapter.
 	Microsoft = 0x1414
 	# NVIDIA adapter.
 	Nvidia = 0x10de
+	# Qualcomm adapter.
+	Qualcomm = 0x5143
 
 class CubeMapFlags(enum.IntFlag):
 	# Cubemap +x.
