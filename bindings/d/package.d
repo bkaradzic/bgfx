@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 173;
+enum uint apiVersion = 175;
 
 alias ViewID = ushort;
 
@@ -341,6 +341,12 @@ enum Texture: Texture_{
 	srgb            = 0x0000_2000_0000_0000, ///Sample texture as sRGB.
 	blitDst         = 0x0000_4000_0000_0000, ///Texture will be used as blit destination.
 	readBack        = 0x0000_8000_0000_0000, ///Texture will be used for read back from GPU.
+	/**
+	Render target's contents are kept only within a render pass:
+	not loaded, not stored (a multisampled one is still resolved).
+	Its memory is not allocated where the renderer can do without it.
+	*/
+	rtTransient     = 0x0000_0100_0000_0000,
 	externalShared  = 0x0001_0000_0000_0000, ///Texture is shared with other device or other process.
 	/**
 	Texture may be sampled and rendered with either sRGB-ness,

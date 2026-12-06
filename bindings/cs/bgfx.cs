@@ -722,6 +722,13 @@ public static partial class bgfx
 		ReadBack               = 0x0000800000000000,
 	
 		/// <summary>
+		/// Render target's contents are kept only within a render pass:
+		/// not loaded, not stored (a multisampled one is still resolved).
+		/// Its memory is not allocated where the renderer can do without it.
+		/// </summary>
+		RtTransient            = 0x0000010000000000,
+	
+		/// <summary>
 		/// Texture is shared with other device or other process.
 		/// </summary>
 		ExternalShared         = 0x0001000000000000,

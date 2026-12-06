@@ -4238,7 +4238,7 @@ VK_IMPORT_DEVICE
 			}
 		}
 
-		void setBlendState(VkPipelineColorBlendStateCreateInfo& _desc, uint64_t _state, uint32_t _rgba = 0)
+		void setBlendState(VkPipelineColorBlendStateCreateInfo& _desc, const FrameBufferVK& _frameBuffer, uint64_t _state, uint32_t _rgba = 0)
 		{
 			VkPipelineColorBlendAttachmentState* bas = const_cast<VkPipelineColorBlendAttachmentState*>(_desc.pAttachments);
 
@@ -4273,10 +4273,9 @@ VK_IMPORT_DEVICE
 				bas->colorWriteMask = writeMask;
 			}
 
-			const FrameBufferVK& frameBuffer = getFrameBuffer(m_fbh);
 
-			const uint32_t numAttachments = NULL == frameBuffer.m_nwh
-				? frameBuffer.m_num
+			const uint32_t numAttachments = NULL == _frameBuffer.m_nwh
+				? _frameBuffer.m_num
 				: 1
 				;
 
@@ -4311,13 +4310,13 @@ VK_IMPORT_DEVICE
 				}
 			}
 
-			if (!frameBuffer.isSwapChain() )
+			if (!_frameBuffer.isSwapChain() )
 			{
 				VkPipelineColorBlendAttachmentState* attachments = const_cast<VkPipelineColorBlendAttachmentState*>(_desc.pAttachments);
 
 				for (uint32_t ii = 0; ii < numAttachments; ++ii)
 				{
-					if (isIntegerFormat(TextureFormat::Enum(m_textures[frameBuffer.m_texture[ii].idx].m_textureFormat) ) )
+					if (isIntegerFormat(TextureFormat::Enum(m_textures[_frameBuffer.m_texture[ii].idx].m_textureFormat) ) )
 					{
 						attachments[ii].blendEnable = VK_FALSE;
 					}
@@ -5464,35 +5463,46 @@ VK_IMPORT_DEVICE
 				return pipeline;
 			}
 
-			VkComputePipelineCreateInfo cpci;
-			cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-			cpci.pNext = NULL;
-			cpci.flags = 0;
+			PipelineRequestVK  immediate;
+			PipelineRequestVK* request = pipelineRequest(hash, immediate);
 
-			cpci.stage.sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-			cpci.stage.pNext  = NULL;
-			cpci.stage.flags  = 0;
-			cpci.stage.stage  = VK_SHADER_STAGE_COMPUTE_BIT;
-			cpci.stage.module = program.m_vsh->m_module;
-			cpci.stage.pName  = "main";
-			cpci.stage.pSpecializationInfo = NULL;
+			if (NULL == request)
+			{
+				return VK_NULL_HANDLE;
+			}
 
-			cpci.layout             = program.m_pipelineLayout;
-			cpci.basePipelineHandle = VK_NULL_HANDLE;
-			cpci.basePipelineIndex  = 0;
+			*request =
+			{
+				.m_hash            = hash,
+				.m_state           = 0,
+				.m_stencil         = 0,
+				.m_rgba            = 0,
+				.m_sampleMask      = UINT32_MAX,
+				.m_depthBias       = 0,
+				.m_slopeScale      = 0.0f,
+				.m_biasClamp       = 0.0f,
+				.m_fbh             = BGFX_INVALID_HANDLE,
+				.m_program         = _program,
+				.m_numStreams      = 0,
+				.m_numInstanceData = 0,
+				.m_depthClamp      = false,
+				.m_compute         = true,
+				.m_layouts         = {},
+				.m_cachedData      = NULL,
+				.m_cachedSize      = 0,
+				.m_cache           = VK_NULL_HANDLE,
+				.m_pipeline        = VK_NULL_HANDLE,
+				.m_result          = VK_SUCCESS,
+			};
 
-			const VkResult result = vkCreateComputePipelines(m_device, m_pipelineCache, 1, &cpci, m_allocatorCb, &pipeline);
+			if (m_pipelineRequestsDeferred)
+			{
+				return VK_NULL_HANDLE;
+			}
 
-			BGFX_FATAL(VK_SUCCESS == result && VK_NULL_HANDLE != pipeline
-				, Fatal::InvalidShader
-				, "Failed to create compute PSO! vkCreateComputePipelines failed %d: %s."
-				, result
-				, getName(result)
-				);
+			createPipeline(*request);
 
-			m_pipelineStateCache.add(hash, pipeline);
-
-			return pipeline;
+			return finishPipeline(*request);
 		}
 
 		VkPipeline getPipeline(uint64_t _state, uint32_t _rgba, uint64_t _stencil, uint8_t _numStreams, const VertexLayout** _layouts, ProgramHandle _program, uint8_t _numInstanceData, bool _depthClamp = false, int32_t _depthBias = 0, float _slopeScale = 0.0f, float _biasClamp = 0.0f, uint32_t _sampleMask = UINT32_MAX)
@@ -5598,16 +5608,135 @@ VK_IMPORT_DEVICE
 				return pipeline;
 			}
 
+			PipelineRequestVK  immediate;
+			PipelineRequestVK* request = pipelineRequest(hash, immediate);
+
+			if (NULL == request)
+			{
+				return VK_NULL_HANDLE;
+			}
+
+			*request =
+			{
+				.m_hash            = hash,
+				.m_state           = _state,
+				.m_stencil         = _stencil,
+				.m_rgba            = _rgba,
+				.m_sampleMask      = _sampleMask,
+				.m_depthBias       = _depthBias,
+				.m_slopeScale      = _slopeScale,
+				.m_biasClamp       = _biasClamp,
+				.m_fbh             = m_fbh,
+				.m_program         = _program,
+				.m_numStreams      = _numStreams,
+				.m_numInstanceData = _numInstanceData,
+				.m_depthClamp      = _depthClamp,
+				.m_compute         = false,
+				.m_layouts         = {},
+				.m_cachedData      = NULL,
+				.m_cachedSize      = 0,
+				.m_cache           = VK_NULL_HANDLE,
+				.m_pipeline        = VK_NULL_HANDLE,
+				.m_result          = VK_SUCCESS,
+			};
+
+			for (uint8_t ii = 0; ii < _numStreams; ++ii)
+			{
+				request->m_layouts[ii] = _layouts[ii];
+			}
+
+			if (m_pipelineRequestsDeferred)
+			{
+				return VK_NULL_HANDLE;
+			}
+
+			readPipelineCache(*request);
+			createPipeline(*request);
+			pipeline = finishPipeline(*request);
+			pipelineMruAdd(key, pipeline);
+
+			return pipeline;
+		}
+
+		PipelineRequestVK* pipelineRequest(uint32_t _hash, PipelineRequestVK& _immediate)
+		{
+			if (!m_pipelineRequestsDeferred)
+			{
+				return &_immediate;
+			}
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				if (_hash == m_pipelineRequests[ii].m_hash)
+				{
+					return NULL;
+				}
+			}
+
+			return m_numPipelineRequests < BX_COUNTOF(m_pipelineRequests)
+				? &m_pipelineRequests[m_numPipelineRequests++]
+				: NULL
+				;
+		}
+
+		void readPipelineCache(PipelineRequestVK& _request)
+		{
+			const uint32_t length = g_callback->cacheReadSize(_request.m_hash);
+
+			if (0 == length)
+			{
+				return;
+			}
+
+			_request.m_cachedData = bx::allocPtr(g_allocatorBlk, length);
+
+			if (g_callback->cacheRead(_request.m_hash, _request.m_cachedData, length) )
+			{
+				BX_TRACE("Loading cached pipeline state (size %d).", length);
+				_request.m_cachedSize = length;
+			}
+		}
+
+		void createPipeline(PipelineRequestVK& _request)
+		{
+			const ProgramVK& program = m_program[_request.m_program.idx];
+
+			if (_request.m_compute)
+			{
+				VkComputePipelineCreateInfo cpci;
+				cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+				cpci.pNext = NULL;
+				cpci.flags = 0;
+
+				cpci.stage.sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+				cpci.stage.pNext  = NULL;
+				cpci.stage.flags  = 0;
+				cpci.stage.stage  = VK_SHADER_STAGE_COMPUTE_BIT;
+				cpci.stage.module = program.m_vsh->m_module;
+				cpci.stage.pName  = "main";
+				cpci.stage.pSpecializationInfo = NULL;
+
+				cpci.layout             = program.m_pipelineLayout;
+				cpci.basePipelineHandle = VK_NULL_HANDLE;
+				cpci.basePipelineIndex  = 0;
+
+				_request.m_result = vkCreateComputePipelines(m_device, m_pipelineCache, 1, &cpci, m_allocatorCb, &_request.m_pipeline);
+
+				return;
+			}
+
+			const FrameBufferVK& frameBuffer = getFrameBuffer(_request.m_fbh);
+
 			VkPipelineColorBlendAttachmentState blendAttachmentState[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
 			VkPipelineColorBlendStateCreateInfo colorBlendState;
 			colorBlendState.pAttachments = blendAttachmentState;
-			setBlendState(colorBlendState, _state, _rgba);
+			setBlendState(colorBlendState, frameBuffer, _request.m_state, _request.m_rgba);
 
 			VkPipelineInputAssemblyStateCreateInfo inputAssemblyState;
 			inputAssemblyState.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
 			inputAssemblyState.pNext = NULL;
 			inputAssemblyState.flags = 0;
-			inputAssemblyState.topology = s_primInfo[(_state&BGFX_STATE_PT_MASK) >> BGFX_STATE_PT_SHIFT].m_topology;
+			inputAssemblyState.topology = s_primInfo[(_request.m_state&BGFX_STATE_PT_MASK) >> BGFX_STATE_PT_SHIFT].m_topology;
 			inputAssemblyState.primitiveRestartEnable = (false
 				|| VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP == inputAssemblyState.topology
 				|| VK_PRIMITIVE_TOPOLOGY_LINE_STRIP     == inputAssemblyState.topology
@@ -5617,7 +5746,7 @@ VK_IMPORT_DEVICE
 				;
 
 			VkPipelineRasterizationStateCreateInfo rasterizationState;
-			setRasterizerState(rasterizationState, _state, m_wireframe, _depthClamp, _depthBias, _slopeScale, _biasClamp);
+			setRasterizerState(rasterizationState, _request.m_state, m_wireframe, _request.m_depthClamp, _request.m_depthBias, _request.m_slopeScale, _request.m_biasClamp);
 
 			VkBaseInStructure* nextRasterizationState = (VkBaseInStructure*)&rasterizationState;
 
@@ -5626,7 +5755,7 @@ VK_IMPORT_DEVICE
 			{
 				nextRasterizationState->pNext = (VkBaseInStructure*)&conservativeRasterizationState;
 				nextRasterizationState = (VkBaseInStructure*)&conservativeRasterizationState;
-				setConservativeRasterizerState(conservativeRasterizationState, _state);
+				setConservativeRasterizerState(conservativeRasterizationState, _request.m_state);
 			}
 
 			VkPipelineRasterizationLineStateCreateInfoEXT lineRasterizationState;
@@ -5635,11 +5764,11 @@ VK_IMPORT_DEVICE
 			{
 				nextRasterizationState->pNext = (VkBaseInStructure*)&lineRasterizationState;
 				nextRasterizationState = (VkBaseInStructure*)&lineRasterizationState;
-				setLineRasterizerState(lineRasterizationState, _state);
+				setLineRasterizerState(lineRasterizationState, _request.m_state);
 			}
 
 			VkPipelineDepthStencilStateCreateInfo depthStencilState;
-			setDepthStencilState(depthStencilState, _state, _stencil);
+			setDepthStencilState(depthStencilState, _request.m_state, _request.m_stencil);
 
 			VkVertexInputBindingDescription  inputBinding[BGFX_CONFIG_MAX_VERTEX_STREAMS + 1];
 			VkVertexInputAttributeDescription inputAttrib[Attrib::Count + BGFX_CONFIG_MAX_INSTANCE_DATA_COUNT];
@@ -5647,7 +5776,7 @@ VK_IMPORT_DEVICE
 			VkPipelineVertexInputStateCreateInfo vertexInputState;
 			vertexInputState.pVertexBindingDescriptions   = inputBinding;
 			vertexInputState.pVertexAttributeDescriptions = inputAttrib;
-			setInputLayout(vertexInputState, _numStreams, _layouts, program, _numInstanceData);
+			setInputLayout(vertexInputState, _request.m_numStreams, _request.m_layouts, program, _request.m_numInstanceData);
 
 			const VkDynamicState dynamicStates[] =
 			{
@@ -5705,9 +5834,9 @@ VK_IMPORT_DEVICE
 			multisampleState.rasterizationSamples  = frameBuffer.m_sampler.Sample;
 			multisampleState.sampleShadingEnable   = VK_FALSE;
 			multisampleState.minSampleShading      = 0.0f;
-			const VkSampleMask sampleMask          = _sampleMask;
-			multisampleState.pSampleMask           = UINT32_MAX == _sampleMask ? NULL : &sampleMask;
-			multisampleState.alphaToCoverageEnable = !!(BGFX_STATE_BLEND_ALPHA_TO_COVERAGE & _state);
+			const VkSampleMask sampleMask          = _request.m_sampleMask;
+			multisampleState.pSampleMask           = UINT32_MAX == _request.m_sampleMask ? NULL : &sampleMask;
+			multisampleState.alphaToCoverageEnable = !!(BGFX_STATE_BLEND_ALPHA_TO_COVERAGE & _request.m_state);
 			multisampleState.alphaToOneEnable      = VK_FALSE;
 
 			VkGraphicsPipelineCreateInfo graphicsPipeline;
@@ -5731,76 +5860,198 @@ VK_IMPORT_DEVICE
 			graphicsPipeline.basePipelineHandle = VK_NULL_HANDLE;
 			graphicsPipeline.basePipelineIndex  = 0;
 
-			uint32_t length = g_callback->cacheReadSize(hash);
-			bool cached = length > 0;
-
-			void* cachedData = NULL;
-
-			VkPipelineCacheCreateInfo pcci;
-			pcci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-			pcci.pNext = NULL;
-			pcci.flags = 0;
-			pcci.initialDataSize = 0;
-			pcci.pInitialData    = NULL;
-
-			if (cached)
+			const VkPipelineCacheCreateInfo pcci =
 			{
-				cachedData = bx::allocPtr(g_allocatorBlk, length);
-				if (g_callback->cacheRead(hash, cachedData, length) )
-				{
-					BX_TRACE("Loading cached pipeline state (size %d).", length);
-					bx::MemoryReader reader(cachedData, length);
+				.sType           = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+				.pNext           = NULL,
+				.flags           = 0,
+				.initialDataSize = _request.m_cachedSize,
+				.pInitialData    = _request.m_cachedData,
+			};
 
-					pcci.initialDataSize = (size_t)reader.remaining();
-					pcci.pInitialData    = reader.getDataPtr();
-				}
+			_request.m_result = vkCreatePipelineCache(m_device, &pcci, m_allocatorCb, &_request.m_cache);
+
+			if (VK_SUCCESS == _request.m_result)
+			{
+				_request.m_result = vkCreateGraphicsPipelines(
+					  m_device
+					, _request.m_cache
+					, 1
+					, &graphicsPipeline
+					, m_allocatorCb
+					, &_request.m_pipeline
+					);
 			}
+		}
 
-			VkPipelineCache cache;
-			VK_CHECK(vkCreatePipelineCache(m_device, &pcci, m_allocatorCb, &cache) );
-
-			const VkResult result = vkCreateGraphicsPipelines(
-				  m_device
-				, cache
-				, 1
-				, &graphicsPipeline
-				, m_allocatorCb
-				, &pipeline
-				);
-
-			BGFX_FATAL(VK_SUCCESS == result && VK_NULL_HANDLE != pipeline
+		VkPipeline finishPipeline(PipelineRequestVK& _request)
+		{
+			BGFX_FATAL(VK_SUCCESS == _request.m_result && VK_NULL_HANDLE != _request.m_pipeline
 				, Fatal::InvalidShader
-				, "Failed to create graphics PSO! vkCreateGraphicsPipelines failed %d: %s."
-				, result
-				, getName(result)
+				, "Failed to create %s PSO! %s failed %d: %s."
+				, _request.m_compute ? "compute" : "graphics"
+				, _request.m_compute ? "vkCreateComputePipelines" : "vkCreateGraphicsPipelines"
+				, _request.m_result
+				, getName(_request.m_result)
 				);
 
-			m_pipelineStateCache.add(hash, pipeline);
-			pipelineMruAdd(key, pipeline);
+			m_pipelineStateCache.add(_request.m_hash, _request.m_pipeline);
 
-			size_t dataSize;
-			VK_CHECK(vkGetPipelineCacheData(m_device, cache, &dataSize, NULL) );
-
-			if (0 < dataSize)
+			if (VK_NULL_HANDLE != _request.m_cache)
 			{
-				if (length < dataSize)
+				size_t dataSize;
+				VK_CHECK(vkGetPipelineCacheData(m_device, _request.m_cache, &dataSize, NULL) );
+
+				if (0 < dataSize)
 				{
-					cachedData = bx::reallocPtr(g_allocatorBlk, cachedData, dataSize);
+					_request.m_cachedData = bx::reallocPtr(g_allocatorBlk, _request.m_cachedData, dataSize);
+
+					VK_CHECK(vkGetPipelineCacheData(m_device, _request.m_cache, &dataSize, _request.m_cachedData) );
+					g_callback->cacheWrite(_request.m_hash, _request.m_cachedData, (uint32_t)dataSize);
 				}
 
-				VK_CHECK(vkGetPipelineCacheData(m_device, cache, &dataSize, cachedData) );
-				g_callback->cacheWrite(hash, cachedData, (uint32_t)dataSize);
+				VK_CHECK(vkMergePipelineCaches(m_device, m_pipelineCache, 1, &_request.m_cache) );
+				vkDestroy(_request.m_cache);
 			}
 
-			VK_CHECK(vkMergePipelineCaches(m_device, m_pipelineCache, 1, &cache) );
-			vkDestroy(cache);
-
-			if (NULL != cachedData)
+			if (NULL != _request.m_cachedData)
 			{
-				bx::freePtr(cachedData);
+				bx::freePtr(_request.m_cachedData);
+				_request.m_cachedData = NULL;
 			}
 
-			return pipeline;
+			return _request.m_pipeline;
+		}
+
+		void requestPipelines(Frame* _render)
+		{
+			const FrameBufferHandle fbh = m_fbh;
+			m_pipelineRequestsDeferred = true;
+
+			SortKey key;
+			uint16_t view = UINT16_MAX;
+			const View* renderView = NULL;
+			uint64_t stateMask   = UINT64_MAX;
+			uint64_t stencilMask = UINT64_MAX;
+
+			for (uint32_t item = 0, numItems = _render->m_numRenderItems; item < numItems; ++item)
+			{
+				const bool isCompute = key.decode(_render->m_sortKeys[item], _render->m_viewRemap);
+
+				if (!isValid(key.m_program) )
+				{
+					continue;
+				}
+
+				if (isCompute)
+				{
+					getPipeline(key.m_program);
+					continue;
+				}
+
+				if (view != key.m_view)
+				{
+					view       = key.m_view;
+					renderView = &_render->view(view);
+					m_fbh      = renderView->m_fbh;
+
+					stateMask = isValid(m_fbh)
+						? getAttachmentStateMask(m_frameBuffers[m_fbh.idx].m_attachment, m_frameBuffers[m_fbh.idx].m_numTh)
+						: UINT64_MAX
+						;
+
+					stencilMask = isValid(m_fbh)
+						? getAttachmentStencilMask(m_frameBuffers[m_fbh.idx].m_attachment, m_frameBuffers[m_fbh.idx].m_numTh)
+						: UINT64_MAX
+						;
+				}
+
+				const RenderDraw& draw = _render->m_renderItem[_render->m_sortValues[item] ].draw;
+
+				const FrameBufferVK& frameBuffer = getFrameBuffer(m_fbh);
+
+				if (0 == draw.m_streamMask
+				||  VK_NULL_HANDLE == frameBuffer.m_renderPass
+				|| (!frameBuffer.isSwapChain() && !frameBuffer.isRenderable() ) )
+				{
+					continue;
+				}
+
+				const VertexLayout* layouts[BGFX_CONFIG_MAX_VERTEX_STREAMS];
+				uint8_t numStreams = 0;
+
+				if (UINT32_MAX != draw.m_streamMask)
+				{
+					for (bx::BitMaskToIndexIteratorT it(draw.m_streamMask)
+						; !it.isDone()
+						; it.next(), numStreams++
+						)
+					{
+						const uint8_t idx = it.getIndex();
+						const VertexBufferVK& vb = m_vertexBuffers[draw.m_stream[idx].m_handle.idx];
+						const uint16_t decl = isValid(draw.m_stream[idx].m_layoutHandle)
+							? draw.m_stream[idx].m_layoutHandle.idx
+							: vb.m_layoutHandle.idx
+							;
+						layouts[numStreams] = &m_vertexLayouts[decl];
+					}
+				}
+
+				const DepthControl& depthControl = (UINT16_MAX != draw.m_depthBias)
+					? _render->m_frameCache.m_depthBiasCache.m_cache[draw.m_depthBias]
+					: renderView->m_depthBias
+					;
+
+				getPipeline(
+					  draw.m_stateFlags & stateMask
+					, draw.m_rgba
+					, draw.m_stencil & stencilMask
+					, numStreams
+					, layouts
+					, key.m_program
+					, uint8_t(draw.m_instanceDataStride/16)
+					, depthControl.m_depthClamp
+					, depthControl.m_constant
+					, depthControl.m_slopeScale
+					, depthControl.m_clamp
+					, renderView->m_sampleMask & draw.m_sampleMask
+					);
+			}
+
+			m_pipelineRequestsDeferred = false;
+			m_fbh = fbh;
+
+			if (0 == m_numPipelineRequests)
+			{
+				return;
+			}
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				if (!m_pipelineRequests[ii].m_compute)
+				{
+					readPipelineCache(m_pipelineRequests[ii]);
+				}
+			}
+
+			parallelFor(m_numPipelineRequests, 1, createPipelines, this);
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				finishPipeline(m_pipelineRequests[ii]);
+			}
+
+			m_numPipelineRequests = 0;
+		}
+
+		static void createPipelines(uint32_t _begin, uint32_t _end, void* _userData)
+		{
+			RendererContextVK& context = *(RendererContextVK*)_userData;
+
+			for (uint32_t ii = _begin; ii < _end; ++ii)
+			{
+				context.createPipeline(context.m_pipelineRequests[ii]);
+			}
 		}
 
 		void resetDescriptorPools(uint32_t _frame)
@@ -6737,6 +6988,10 @@ VK_IMPORT_DEVICE
 		HandleArenaT<FrameBufferVK,  BGFX_CONFIG_MAX_FRAME_BUFFERS>  m_frameBuffers;
 
 		Matrix4 m_predefinedUniforms[PredefinedUniform::Count];
+
+		PipelineRequestVK m_pipelineRequests[64];
+		uint32_t m_numPipelineRequests      = 0;
+		bool     m_pipelineRequestsDeferred = false;
 
 		struct PipelineMru
 		{
@@ -8620,6 +8875,53 @@ VK_DESTROY
 			);
 	}
 
+	struct ReadDepthVK
+	{
+		const uint8_t* m_depthPlane;
+		const uint8_t* m_stencilPlane;
+		uint8_t*       m_data;
+		uint32_t       m_width;
+		uint32_t       m_texelSize;
+		uint32_t       m_dstPitch;
+	};
+
+	static void readDepthRows(uint32_t _begin, uint32_t _end, void* _userData)
+	{
+		const ReadDepthVK& read = *(const ReadDepthVK*)_userData;
+
+		for (uint32_t yy = _begin; yy < _end; ++yy)
+		{
+			const uint8_t* depthRow   = read.m_depthPlane   + yy * read.m_width * 4;
+			const uint8_t* stencilRow = read.m_stencilPlane + yy * read.m_width;
+			uint8_t*       dstRow     = read.m_data         + yy * read.m_dstPitch;
+
+			for (uint32_t xx = 0; xx < read.m_width; ++xx)
+			{
+				uint8_t* texel = dstRow + xx * read.m_texelSize;
+
+				if (4 == read.m_texelSize)
+				{
+					uint32_t depth;
+					bx::memCopy(&depth, depthRow + xx * 4, 4);
+
+					texel[0] = uint8_t(depth      );
+					texel[1] = uint8_t(depth >>  8);
+					texel[2] = uint8_t(depth >> 16);
+					texel[3] = stencilRow[xx];
+				}
+				else
+				{
+					bx::memCopy(texel, depthRow + xx * 4, 4);
+
+					texel[4] = stencilRow[xx];
+					texel[5] = 0;
+					texel[6] = 0;
+					texel[7] = 0;
+				}
+			}
+		}
+	}
+
 	void ReadbackVK::readback(const DeviceMemoryAllocationVK& _memory, void* _data, VkImageAspectFlags _aspect, uint8_t _mip) const
 	{
 		BGFX_PROFILER_SCOPE("ReadbackVK::readback", kColorResource);
@@ -8641,41 +8943,18 @@ VK_DESTROY
 		if (isDepthStencilAspect(_aspect, m_format) )
 		{
 			const uint32_t mipWidth = bx::max(1, m_width >> _mip);
-			const uint8_t* depthPlane   = src;
-			const uint8_t* stencilPlane = src + mipWidth * mipHeight * 4;
-			const uint32_t texelSize    = blockInfo.blockSize;
 
-			for (uint32_t yy = 0; yy < mipHeight; ++yy)
+			ReadDepthVK read =
 			{
-				const uint8_t* depthRow   = depthPlane   + yy * mipWidth * 4;
-				const uint8_t* stencilRow = stencilPlane + yy * mipWidth;
-				uint8_t*       dstRow     = (uint8_t*)_data + yy * rowPitch;
+				.m_depthPlane   = src,
+				.m_stencilPlane = src + mipWidth * mipHeight * 4,
+				.m_data         = (uint8_t*)_data,
+				.m_width        = mipWidth,
+				.m_texelSize    = blockInfo.blockSize,
+				.m_dstPitch     = rowPitch,
+			};
 
-				for (uint32_t xx = 0; xx < mipWidth; ++xx)
-				{
-					uint8_t* texel = dstRow + xx * texelSize;
-
-					if (4 == texelSize)
-					{
-						uint32_t depth;
-						bx::memCopy(&depth, depthRow + xx * 4, 4);
-
-						texel[0] = uint8_t(depth      );
-						texel[1] = uint8_t(depth >>  8);
-						texel[2] = uint8_t(depth >> 16);
-						texel[3] = stencilRow[xx];
-					}
-					else
-					{
-						bx::memCopy(texel, depthRow + xx * 4, 4);
-
-						texel[4] = stencilRow[xx];
-						texel[5] = 0;
-						texel[6] = 0;
-						texel[7] = 0;
-					}
-				}
-			}
+			parallelFor(mipHeight, 64, readDepthRows, &read);
 		}
 		else
 		{
@@ -13091,6 +13370,12 @@ VK_DESTROY
 			);
 
 		m_occlusionQuery.flush(_render);
+
+		if (0 == (_render->m_debug&(BGFX_DEBUG_IFH|BGFX_DEBUG_WIREFRAME) )
+		&&  _render->m_flush)
+		{
+			requestPipelines(_render);
+		}
 
 		if (0 == (_render->m_debug&BGFX_DEBUG_IFH) )
 		{

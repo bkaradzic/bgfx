@@ -114,10 +114,9 @@ namespace bgfx { namespace mtl
 		return NS::String::string(_str, NS::UTF8StringEncoding);
 	}
 
-	inline MTL::Library* newLibraryWithSource(MTL::Device* _device, const char* _source)
+	inline MTL::Library* newLibraryWithSource(MTL::Device* _device, NS::String* _source)
 	{
 		NS::Error*  error  = NULL;
-		NS::String* source = NS::String::string(_source, NS::ASCIIStringEncoding);
 		MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
 
 		if (__builtin_available(macOS 11.0, iOS 14.0, tvOS 14.0, macCatalyst 14.0, *) )
@@ -125,7 +124,7 @@ namespace bgfx { namespace mtl
 			options->setPreserveInvariance(true);
 		}
 
-		MTL::Library*  lib = _device->newLibrary(source, options, &error);
+		MTL::Library*  lib = _device->newLibrary(_source, options, &error);
 		options->release();
 
 		BX_WARN(NULL == error
@@ -134,6 +133,11 @@ namespace bgfx { namespace mtl
 			);
 
 		return lib;
+	}
+
+	inline MTL::Library* newLibraryWithSource(MTL::Device* _device, const char* _source)
+	{
+		return newLibraryWithSource(_device, NS::String::string(_source, NS::ASCIIStringEncoding) );
 	}
 
 	inline MTL::Library* newLibraryWithData(MTL::Device* _device, const void* _data, uint32_t _size)
@@ -344,22 +348,38 @@ namespace bgfx { namespace mtl
 		VertexLayoutHandle m_layoutHandle;
 	};
 
+	struct ShaderRequestMtl
+	{
+		void compile(MTL::Device* _device);
+
+		MTL::Library*  m_lib;
+		MTL::Function* m_function;
+		NS::String*    m_source;
+		bool           m_compiled;
+	};
+
 	struct ShaderMtl
 	{
 		ShaderMtl()
 			: m_lib(NULL)
 			, m_function(NULL)
+			, m_request(NULL)
+			, m_label(NULL)
 		{
 		}
 
 		void create(const Memory* _mem);
+		void resolve() const;
+		void setLabel(const char* _name);
 
-		MTL::Function* getFunction(uint32_t _sampleMask) const;
+		MTL::Function* getFunction(uint32_t _sampleMask = UINT32_MAX) const;
 
 		UniformHandle findUniform(const char* _name) const;
 
 		void destroy()
 		{
+			resolve();
+
 			for (FunctionMap::Iterator it = m_functions.begin(), itEnd = m_functions.end(); it != itEnd; ++it)
 			{
 				MTL_RELEASE_DEFERRED(it.getValue() );
@@ -370,20 +390,45 @@ namespace bgfx { namespace mtl
 			m_uniforms.clear();
 
 			MTL_RELEASE_DEFERRED(m_lib);
+			MTL_RELEASE_DEFERRED(m_label);
 		}
 
 		using FunctionMap = bx::HashMapT<uint32_t, MTL::Function*>;
 		using UniformMap  = bx::HashMapT<uint32_t, UniformHandle>;
 
-		MTL::Library*  m_lib;
-		MTL::Function* m_function;
+		mutable MTL::Library*     m_lib;
+		mutable MTL::Function*    m_function;
+		mutable ShaderRequestMtl* m_request;
+		NS::String* m_label;
 		mutable FunctionMap m_functions{g_allocatorHandle};
 		UniformMap m_uniforms{g_allocatorHandle};
+		uint32_t m_magic;
 		uint32_t m_hash;
 		uint16_t m_numThreads[3];
 	};
 
 	struct PipelineStateMtl;
+
+	struct PipelineRequestMtl
+	{
+		uint32_t                        m_hash;
+		MTL::RenderPipelineDescriptor*  m_descriptor;
+		MTL::RenderPipelineState*       m_rps;
+		MTL::RenderPipelineReflection*  m_reflection;
+		MTL::Function*                  m_function;
+		MTL::ComputePipelineState*      m_cps;
+		MTL::ComputePipelineReflection* m_computeReflection;
+		uint64_t                        m_state;
+		uint32_t                        m_rgba;
+		FrameBufferHandle               m_fbh;
+		ProgramHandle                   m_program;
+		uint32_t                        m_sampleMask;
+		uint8_t                         m_numInstanceData;
+		uint8_t                         m_numStreams;
+		uint8_t                         m_mrtMask;
+		uint8_t                         m_mrtFormatMask;
+		const VertexLayout*             m_layouts[BGFX_CONFIG_MAX_VERTEX_STREAMS];
+	};
 
 	struct ProgramMtl
 	{
@@ -391,20 +436,23 @@ namespace bgfx { namespace mtl
 			: m_vsh(NULL)
 			, m_fsh(NULL)
 			, m_computePS(NULL)
+			, m_resolved(false)
 		{
 		}
 
 		void create(const ShaderMtl* _vsh, const ShaderMtl* _fsh);
+		void resolve() const;
 		void destroy();
 
-		uint8_t  m_used[Attrib::Count+1]; // dense
-		uint32_t m_attributes[Attrib::Count]; // sparse
-		uint32_t m_instanceData[BGFX_CONFIG_MAX_INSTANCE_DATA_COUNT+1];
+		mutable uint8_t  m_used[Attrib::Count+1]; // dense
+		mutable uint32_t m_attributes[Attrib::Count]; // sparse
+		mutable uint32_t m_instanceData[BGFX_CONFIG_MAX_INSTANCE_DATA_COUNT+1];
 
 		const ShaderMtl* m_vsh;
 		const ShaderMtl* m_fsh;
 
 		PipelineStateMtl* m_computePS;
+		mutable bool m_resolved;
 	};
 
 	struct PipelineStateMtl

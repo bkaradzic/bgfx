@@ -2257,6 +2257,20 @@ namespace bgfx
 			);
 	};
 
+	/// Job function. Processes elements in range [_begin, _end).
+	///
+	/// @param[in] _begin First element of range.
+	/// @param[in] _end One past last element of range.
+	/// @param[in] _userData User data passed to `bgfx::CallbackI::parallelFor`.
+	///
+	/// @attention C99's equivalent binding is `bgfx_job_fn_t`.
+	///
+	typedef void (*JobFn)(
+		  uint32_t _begin
+		, uint32_t _end
+		, void* _userData
+		);
+
 	/// Callback interface to implement application specific behavior.
 	/// Cached items are currently used for OpenGL and Direct3D 12 binary
 	/// shaders.
@@ -2264,6 +2278,11 @@ namespace bgfx
 	/// @remarks
 	///   'fatal' and 'trace' callbacks can be called from any thread. Other
 	///   callbacks are called from the render thread.
+	///
+	///   `fatal`, `traceVargs`, and `screenShot` must be implemented. Other
+	///   callbacks have default implementation: profiler, and capture callbacks
+	///   do nothing, nothing is cached, and `parallelFor` processes all elements
+	///   on calling thread.
 	///
 	/// @attention C99's equivalent binding is `bgfx_callback_interface_t`.
 	///
@@ -2325,11 +2344,13 @@ namespace bgfx
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.profiler_begin`.
 		///
 		virtual void profilerBegin(
-			  const char* _name
-			, uint32_t _abgr
-			, const char* _filePath
-			, uint16_t _line
-			) = 0;
+			  const char* /*_name*/
+			, uint32_t /*_abgr*/
+			, const char* /*_filePath*/
+			, uint16_t /*_line*/
+			)
+		{
+		}
 
 		/// Profiler region begin with string literal name.
 		///
@@ -2344,11 +2365,13 @@ namespace bgfx
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.profiler_begin_literal`.
 		///
 		virtual void profilerBeginLiteral(
-			  const char* _name
-			, uint32_t _abgr
-			, const char* _filePath
-			, uint16_t _line
-			) = 0;
+			  const char* /*_name*/
+			, uint32_t /*_abgr*/
+			, const char* /*_filePath*/
+			, uint16_t /*_line*/
+			)
+		{
+		}
 
 		/// Profiler region end.
 		///
@@ -2357,7 +2380,9 @@ namespace bgfx
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.profiler_end`.
 		///
-		virtual void profilerEnd() = 0;
+		virtual void profilerEnd()
+		{
+		}
 
 		/// Returns the size of a cached item. Returns 0 if no cached item was
 		/// found.
@@ -2367,7 +2392,10 @@ namespace bgfx
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.cache_read_size`.
 		///
-		virtual uint32_t cacheReadSize(uint64_t _id) = 0;
+		virtual uint32_t cacheReadSize(uint64_t /*_id*/)
+		{
+			return 0;
+		}
 
 		/// Read cached item.
 		///
@@ -2379,7 +2407,10 @@ namespace bgfx
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.cache_read`.
 		///
-		virtual bool cacheRead(uint64_t _id, void* _data, uint32_t _size) = 0;
+		virtual bool cacheRead(uint64_t /*_id*/, void* /*_data*/, uint32_t /*_size*/)
+		{
+			return false;
+		}
 
 		/// Write cached item.
 		///
@@ -2389,7 +2420,9 @@ namespace bgfx
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.cache_write`.
 		///
-		virtual void cacheWrite(uint64_t _id, const void* _data, uint32_t _size) = 0;
+		virtual void cacheWrite(uint64_t /*_id*/, const void* /*_data*/, uint32_t /*_size*/)
+		{
+		}
 
 		/// Screenshot captured. Screenshot format is always 4-byte BGRA.
 		///
@@ -2428,18 +2461,22 @@ namespace bgfx
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.capture_begin`.
 		///
 		virtual void captureBegin(
-			  uint32_t _width
-			, uint32_t _height
-			, uint32_t _pitch
-			, TextureFormat::Enum _format
-			, bool _yflip
-			) = 0;
+			  uint32_t /*_width*/
+			, uint32_t /*_height*/
+			, uint32_t /*_pitch*/
+			, TextureFormat::Enum /*_format*/
+			, bool /*_yflip*/
+			)
+		{
+		}
 
 		/// Called when a video capture ends.
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.capture_end`.
 		///
-		virtual void captureEnd() = 0;
+		virtual void captureEnd()
+		{
+		}
 
 		/// Captured frame.
 		///
@@ -2448,7 +2485,41 @@ namespace bgfx
 		///
 		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.capture_frame`.
 		///
-		virtual void captureFrame(const void* _data, uint32_t _size) = 0;
+		virtual void captureFrame(const void* /*_data*/, uint32_t /*_size*/)
+		{
+		}
+
+		/// Process `_num` elements of work bgfx can do in parallel. Range
+		/// [0, _num) is split into pieces of at most `_grain` elements, and `_fn`
+		/// is called once for each piece, from any thread, in any order. Every
+		/// element must be processed exactly once, and all calls of `_fn` must
+		/// be completed before function returns.
+		///
+		/// bgfx doesn't create threads for this work. Implement this callback to
+		/// run it on application's threads, or job system. Default
+		/// implementation processes all elements on calling thread.
+		///
+		/// @param[in] _num Number of elements.
+		/// @param[in] _grain Maximum number of elements per call of `_fn`.
+		/// @param[in] _fn Job function.
+		/// @param[in] _userData User data passed to `_fn`.
+		///
+		/// @remarks
+		///   `_fn` doesn't call bgfx API. It might call graphics driver to compile
+		///   shaders, and pipelines, which can take long time, and which needs
+		///   stack of regular thread (not small stack of fiber).
+		///
+		/// @attention C99's equivalent binding is `bgfx_callback_vtbl.parallel_for`.
+		///
+		virtual void parallelFor(
+			  uint32_t _num
+			, uint32_t /*_grain*/
+			, JobFn _fn
+			, void* _userData
+			)
+		{
+			_fn(0, _num, _userData);
+		}
 	};
 
 	inline CallbackI::~CallbackI()

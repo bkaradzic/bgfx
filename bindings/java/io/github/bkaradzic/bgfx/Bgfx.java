@@ -4320,6 +4320,13 @@ public final class Bgfx {
 		public static final long ReadBack = 0x0000800000000000L;
 
 		/**
+		 * Render target's contents are kept only within a render pass:
+		 * not loaded, not stored (a multisampled one is still resolved).
+		 * Its memory is not allocated where the renderer can do without it.
+		 */
+		public static final long RtTransient = 0x0000010000000000L;
+
+		/**
 		 * Texture is shared with other device or other process.
 		 */
 		public static final long ExternalShared = 0x0001000000000000L;

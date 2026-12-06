@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(174)
+version(175)
 
 typedef "bool"
 typedef "char"

@@ -548,6 +548,9 @@ typedef struct bgfx_allocator_vtbl_s
 typedef struct bgfx_interface_vtbl bgfx_interface_vtbl_t;
 
 /**/
+typedef void (*bgfx_job_fn_t)(uint32_t _begin, uint32_t _end, void* _userData);
+
+/**/
 typedef struct bgfx_callback_interface_s
 {
     const struct bgfx_callback_vtbl_s* vtbl;
@@ -569,6 +572,7 @@ typedef struct bgfx_callback_vtbl_s
     void (*capture_begin)(bgfx_callback_interface_t* _this, uint32_t _width, uint32_t _height, uint32_t _pitch, bgfx_texture_format_t _format, bool _yflip);
     void (*capture_end)(bgfx_callback_interface_t* _this);
     void (*capture_frame)(bgfx_callback_interface_t* _this, const void* _data, uint32_t _size);
+    void (*parallel_for)(bgfx_callback_interface_t* _this, uint32_t _num, uint32_t _grain, bgfx_job_fn_t _fn, void* _userData);
 
 } bgfx_callback_vtbl_t;
 

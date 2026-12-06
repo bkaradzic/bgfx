@@ -2879,6 +2879,56 @@ namespace bgfx { namespace d3d12
 			DX_RELEASE(readback, 0);
 		}
 
+		struct ReadDepthD3D12
+		{
+			const uint8_t* m_depthPlane;
+			const uint8_t* m_stencilPlane;
+			uint8_t*       m_data;
+			uint32_t       m_width;
+			uint32_t       m_depthPitch;
+			uint32_t       m_stencilPitch;
+			uint32_t       m_texelSize;
+			uint32_t       m_dstPitch;
+		};
+
+		static void readDepthRows(uint32_t _begin, uint32_t _end, void* _userData)
+		{
+			const ReadDepthD3D12& read = *(const ReadDepthD3D12*)_userData;
+
+			for (uint32_t yy = _begin; yy < _end; ++yy)
+			{
+				const uint8_t* depthRow   = read.m_depthPlane   + yy*read.m_depthPitch;
+				const uint8_t* stencilRow = read.m_stencilPlane + yy*read.m_stencilPitch;
+				uint8_t*       dstRow     = read.m_data         + yy*read.m_dstPitch;
+
+				for (uint32_t xx = 0; xx < read.m_width; ++xx)
+				{
+					uint8_t* texel = dstRow + xx*read.m_texelSize;
+
+					if (1 == read.m_texelSize)
+					{
+						texel[0] = stencilRow[xx];
+					}
+					else
+					{
+						bx::memCopy(texel, depthRow + xx*4, 4);
+
+						if (4 == read.m_texelSize)
+						{
+							texel[3] = stencilRow[xx];
+						}
+						else
+						{
+							texel[4] = stencilRow[xx];
+							texel[5] = 0;
+							texel[6] = 0;
+							texel[7] = 0;
+						}
+					}
+				}
+			}
+		}
+
 		void readTexturePlanar(TextureD3D12& _texture, const D3D12_RESOURCE_DESC& _desc, uint32_t _subresource, void* _data, uint8_t _mip)
 		{
 			const uint32_t numSubresourcesPerPlane = _texture.m_numMips * _desc.DepthOrArraySize;
@@ -2959,40 +3009,20 @@ namespace bgfx { namespace d3d12
 			else
 			{
 				const uint32_t texelSize = bimg::getBlockInfo(bimg::TextureFormat::Enum(_texture.m_textureFormat) ).blockSize;
-				const uint32_t dstPitch  = srcWidth * texelSize;
 
-				for (uint32_t yy = 0; yy < srcHeight; ++yy)
+				ReadDepthD3D12 read =
 				{
-					const uint8_t* depthRow   = src + layout[0].Offset + yy*layout[0].Footprint.RowPitch;
-					const uint8_t* stencilRow = src + layout[1].Offset + yy*layout[1].Footprint.RowPitch;
-					uint8_t*       dstRow     = (uint8_t*)_data + yy*dstPitch;
+					.m_depthPlane   = src + layout[0].Offset,
+					.m_stencilPlane = src + layout[1].Offset,
+					.m_data         = (uint8_t*)_data,
+					.m_width        = srcWidth,
+					.m_depthPitch   = layout[0].Footprint.RowPitch,
+					.m_stencilPitch = layout[1].Footprint.RowPitch,
+					.m_texelSize    = texelSize,
+					.m_dstPitch     = srcWidth * texelSize,
+				};
 
-					for (uint32_t xx = 0; xx < srcWidth; ++xx)
-					{
-						uint8_t* texel = dstRow + xx*texelSize;
-
-						if (1 == texelSize)
-						{
-							texel[0] = stencilRow[xx];
-						}
-						else
-						{
-							bx::memCopy(texel, depthRow + xx*4, 4);
-
-							if (4 == texelSize)
-							{
-								texel[3] = stencilRow[xx];
-							}
-							else
-							{
-								texel[4] = stencilRow[xx];
-								texel[5] = 0;
-								texel[6] = 0;
-								texel[7] = 0;
-							}
-						}
-					}
-				}
+				parallelFor(srcHeight, 64, readDepthRows, &read);
 
 				D3D12_RANGE writeRange = { 0, 0 };
 				readback->Unmap(0, &writeRange);
@@ -4176,75 +4206,47 @@ namespace bgfx { namespace d3d12
 				return pso;
 			}
 
-			D3D12_COMPUTE_PIPELINE_STATE_DESC desc;
-			bx::memSet(&desc, 0, sizeof(desc) );
+			PipelineRequestD3D12  immediate;
+			PipelineRequestD3D12* request = pipelineRequest(hash, immediate);
 
-			desc.pRootSignature     = m_computeRootSignature;
-			desc.CS.pShaderBytecode = program.m_vsh->m_code->data;
-			desc.CS.BytecodeLength  = program.m_vsh->m_code->size;
-			desc.NodeMask           = 1;
-			desc.Flags              = D3D12_PIPELINE_STATE_FLAG_NONE;
-
-			uint32_t length = g_callback->cacheReadSize(hash);
-			const bool cached = length > 0;
-
-			void* cachedData = NULL;
-
-			if (cached)
+			if (NULL == request)
 			{
-				cachedData = bx::allocPtr(g_allocatorBlk, length);
-				if (g_callback->cacheRead(hash, cachedData, length) )
-				{
-					BX_TRACE("Loading cached compute PSO (size %d).", length);
-					bx::MemoryReader reader(cachedData, length);
-
-					desc.CachedPSO.pCachedBlob           = reader.getDataPtr();
-					desc.CachedPSO.CachedBlobSizeInBytes = (size_t)reader.remaining();
-
-					HRESULT hr = m_device->CreateComputePipelineState(
-						  &desc
-						, IID_ID3D12PipelineState
-						, (void**)&pso
-						);
-					if (FAILED(hr) )
-					{
-						BX_TRACE("Failed to load cached compute PSO (HRESULT 0x%08x).", hr);
-						bx::memSet(&desc.CachedPSO, 0, sizeof(desc.CachedPSO) );
-					}
-				}
+				return NULL;
 			}
 
-			if (NULL == pso)
+			*request =
 			{
-				DX_CHECK(m_device->CreateComputePipelineState(
-					  &desc
-					, IID_ID3D12PipelineState
-					, (void**)&pso
-					) );
+				.m_hash            = hash,
+				.m_state           = 0,
+				.m_stencil         = 0,
+				.m_rgba            = 0,
+				.m_sampleMask      = UINT32_MAX,
+				.m_depthBias       = 0,
+				.m_slopeScale      = 0.0f,
+				.m_biasClamp       = 0.0f,
+				.m_fbh             = BGFX_INVALID_HANDLE,
+				.m_program         = _program,
+				.m_numStreams      = 0,
+				.m_numInstanceData = 0,
+				.m_index32         = false,
+				.m_depthClamp      = false,
+				.m_compute         = true,
+				.m_layouts         = {},
+				.m_cachedData      = NULL,
+				.m_cachedSize      = 0,
+				.m_pso             = NULL,
+				.m_result          = S_OK,
+			};
+
+			if (m_pipelineRequestsDeferred)
+			{
+				return NULL;
 			}
 
-			BGFX_FATAL(NULL != pso, Fatal::InvalidShader, "Failed to create compute PSO!");
+			readPipelineCache(*request);
+			createPipelineState(*request);
 
-			m_pipelineStateCache.add(hash, pso);
-
-			ID3DBlob* blob;
-			HRESULT hr = pso->GetCachedBlob(&blob);
-			if (SUCCEEDED(hr) )
-			{
-				void* data = blob->GetBufferPointer();
-				length = (uint32_t)blob->GetBufferSize();
-
-				g_callback->cacheWrite(hash, data, length);
-
-				DX_RELEASE(blob, 0);
-			}
-
-			if (NULL != cachedData)
-			{
-				bx::freePtr(cachedData);
-			}
-
-			return pso;
+			return finishPipelineState(*request);
 		}
 
 		ID3D12PipelineState* getPipelineState(
@@ -4413,6 +4415,140 @@ namespace bgfx { namespace d3d12
 				return pso;
 			}
 
+			PipelineRequestD3D12  immediate;
+			PipelineRequestD3D12* request = pipelineRequest(hash, immediate);
+
+			if (NULL == request)
+			{
+				return NULL;
+			}
+
+			*request =
+			{
+				.m_hash            = hash,
+				.m_state           = _state,
+				.m_stencil         = _stencil,
+				.m_rgba            = _rgba,
+				.m_sampleMask      = _sampleMask,
+				.m_depthBias       = _depthBias,
+				.m_slopeScale      = _slopeScale,
+				.m_biasClamp       = _biasClamp,
+				.m_fbh             = m_fbh,
+				.m_program         = _program,
+				.m_numStreams      = _numStreams,
+				.m_numInstanceData = _numInstanceData,
+				.m_index32         = _index32,
+				.m_depthClamp      = _depthClamp,
+				.m_compute         = false,
+				.m_layouts         = {},
+				.m_cachedData      = NULL,
+				.m_cachedSize      = 0,
+				.m_pso             = NULL,
+				.m_result          = S_OK,
+			};
+
+			for (uint8_t ii = 0; ii < _numStreams; ++ii)
+			{
+				request->m_layouts[ii] = _layouts[ii];
+			}
+
+			if (m_pipelineRequestsDeferred)
+			{
+				return NULL;
+			}
+
+			readPipelineCache(*request);
+			createPipelineState(*request);
+			pso = finishPipelineState(*request);
+			psoMruAdd(key, pso);
+
+			return pso;
+		}
+
+		PipelineRequestD3D12* pipelineRequest(uint32_t _hash, PipelineRequestD3D12& _immediate)
+		{
+			if (!m_pipelineRequestsDeferred)
+			{
+				return &_immediate;
+			}
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				if (_hash == m_pipelineRequests[ii].m_hash)
+				{
+					return NULL;
+				}
+			}
+
+			return m_numPipelineRequests < BX_COUNTOF(m_pipelineRequests)
+				? &m_pipelineRequests[m_numPipelineRequests++]
+				: NULL
+				;
+		}
+
+		void readPipelineCache(PipelineRequestD3D12& _request)
+		{
+			const uint32_t length = g_callback->cacheReadSize(_request.m_hash);
+
+			if (0 == length)
+			{
+				return;
+			}
+
+			_request.m_cachedData = bx::allocPtr(g_allocatorBlk, length);
+
+			if (g_callback->cacheRead(_request.m_hash, _request.m_cachedData, length) )
+			{
+				BX_TRACE("Loading cached %s PSO (size %d).", _request.m_compute ? "compute" : "graphics", length);
+				_request.m_cachedSize = length;
+			}
+		}
+
+		void createPipelineState(PipelineRequestD3D12& _request)
+		{
+			const ProgramD3D12& program = m_program[_request.m_program.idx];
+
+			if (_request.m_compute)
+			{
+				D3D12_COMPUTE_PIPELINE_STATE_DESC desc;
+				bx::memSet(&desc, 0, sizeof(desc) );
+
+				desc.pRootSignature     = m_computeRootSignature;
+				desc.CS.pShaderBytecode = program.m_vsh->m_code->data;
+				desc.CS.BytecodeLength  = program.m_vsh->m_code->size;
+				desc.NodeMask           = 1;
+				desc.Flags              = D3D12_PIPELINE_STATE_FLAG_NONE;
+
+				if (0 != _request.m_cachedSize)
+				{
+					desc.CachedPSO.pCachedBlob           = _request.m_cachedData;
+					desc.CachedPSO.CachedBlobSizeInBytes = _request.m_cachedSize;
+
+					_request.m_result = m_device->CreateComputePipelineState(
+						  &desc
+						, IID_ID3D12PipelineState
+						, (void**)&_request.m_pso
+						);
+
+					if (FAILED(_request.m_result) )
+					{
+						BX_TRACE("Failed to load cached compute PSO (HRESULT 0x%08x).", _request.m_result);
+						bx::memSet(&desc.CachedPSO, 0, sizeof(desc.CachedPSO) );
+					}
+				}
+
+				if (NULL == _request.m_pso)
+				{
+					_request.m_result = m_device->CreateComputePipelineState(
+						  &desc
+						, IID_ID3D12PipelineState
+						, (void**)&_request.m_pso
+						);
+				}
+
+				return;
+			}
+
 			D3D12_GRAPHICS_PIPELINE_STATE_DESC desc;
 			bx::memSet(&desc, 0, sizeof(desc) );
 
@@ -4420,8 +4556,6 @@ namespace bgfx { namespace d3d12
 
 			desc.VS.pShaderBytecode = program.m_vsh->m_code->data;
 			desc.VS.BytecodeLength  = program.m_vsh->m_code->size;
-
-			const Memory* temp = NULL;
 
 			if (NULL != program.m_fsh)
 			{
@@ -4449,36 +4583,36 @@ namespace bgfx { namespace d3d12
 			desc.StreamOutput.NumStrides       = 0;
 			desc.StreamOutput.RasterizedStream = 0;
 
-			setBlendState(desc.BlendState, _state, _rgba);
-			desc.SampleMask = _sampleMask;
-			setRasterizerState(desc.RasterizerState, _state, m_wireframe, _depthClamp, _depthBias, _slopeScale, _biasClamp);
-			setDepthStencilState(desc.DepthStencilState, _state, _stencil);
+			setBlendState(desc.BlendState, _request.m_state, _request.m_rgba);
+			desc.SampleMask = _request.m_sampleMask;
+			setRasterizerState(desc.RasterizerState, _request.m_state, m_wireframe, _request.m_depthClamp, _request.m_depthBias, _request.m_slopeScale, _request.m_biasClamp);
+			setDepthStencilState(desc.DepthStencilState, _request.m_state, _request.m_stencil);
 
 			D3D12_INPUT_ELEMENT_DESC vertexElements[Attrib::Count + 1 + BGFX_CONFIG_MAX_INSTANCE_DATA_COUNT];
-			desc.InputLayout.NumElements = setInputLayout(vertexElements, _numStreams, _layouts, program, _numInstanceData);
+			desc.InputLayout.NumElements = setInputLayout(vertexElements, _request.m_numStreams, _request.m_layouts, program, _request.m_numInstanceData);
 			desc.InputLayout.pInputElementDescs = 0 == desc.InputLayout.NumElements
 				? NULL
 				: vertexElements
 				;
 
-			uint8_t primIndex = uint8_t( (_state&BGFX_STATE_PT_MASK) >> BGFX_STATE_PT_SHIFT);
+			uint8_t primIndex = uint8_t( (_request.m_state&BGFX_STATE_PT_MASK) >> BGFX_STATE_PT_SHIFT);
 			desc.PrimitiveTopologyType = s_primInfo[primIndex].m_topologyType;
 
-			const uint64_t pt = _state & BGFX_STATE_PT_MASK;
+			const uint64_t pt = _request.m_state & BGFX_STATE_PT_MASK;
 			desc.IBStripCutValue = (false
 				|| BGFX_STATE_PT_TRISTRIP  == pt
 				|| BGFX_STATE_PT_LINESTRIP == pt
 				)
-				? (_index32
+				? (_request.m_index32
 						? D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF
 						: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF
 						)
 				: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED
 				;
 
-			if (isValid(m_fbh) )
+			if (isValid(_request.m_fbh) )
 			{
-				const FrameBufferD3D12& frameBuffer = m_frameBuffers[m_fbh.idx];
+				const FrameBufferD3D12& frameBuffer = m_frameBuffers[_request.m_fbh.idx];
 				if (NULL == frameBuffer.m_swapChain)
 				{
 					desc.NumRenderTargets = frameBuffer.m_num;
@@ -4519,9 +4653,9 @@ namespace bgfx { namespace d3d12
 
 			desc.SampleDesc = m_scd.sampleDesc;
 
-			if (isValid(m_fbh) )
+			if (isValid(_request.m_fbh) )
 			{
-				const FrameBufferD3D12& frameBuffer = m_frameBuffers[m_fbh.idx];
+				const FrameBufferD3D12& frameBuffer = m_frameBuffers[_request.m_fbh.idx];
 
 				if (NULL != frameBuffer.m_swapChain)
 				{
@@ -4539,70 +4673,175 @@ namespace bgfx { namespace d3d12
 				}
 			}
 
-			uint32_t length = g_callback->cacheReadSize(hash);
-			const bool cached = length > 0;
-
-			void* cachedData = NULL;
-
-			if (cached)
+			if (0 != _request.m_cachedSize)
 			{
-				cachedData = bx::allocPtr(g_allocatorBlk, length);
-				if (g_callback->cacheRead(hash, cachedData, length) )
+				desc.CachedPSO.pCachedBlob           = _request.m_cachedData;
+				desc.CachedPSO.CachedBlobSizeInBytes = _request.m_cachedSize;
+
+				_request.m_result = m_device->CreateGraphicsPipelineState(
+					  &desc
+					, IID_ID3D12PipelineState
+					, (void**)&_request.m_pso
+					);
+
+				if (FAILED(_request.m_result) )
 				{
-					BX_TRACE("Loading cached graphics PSO (size %d).", length);
-					bx::MemoryReader reader(cachedData, length);
-
-					desc.CachedPSO.pCachedBlob           = reader.getDataPtr();
-					desc.CachedPSO.CachedBlobSizeInBytes = (size_t)reader.remaining();
-
-					HRESULT hr = m_device->CreateGraphicsPipelineState(&desc
-									, IID_ID3D12PipelineState
-									, (void**)&pso
-									);
-					if (FAILED(hr) )
-					{
-						BX_TRACE("Failed to load cached graphics PSO (HRESULT 0x%08x).", hr);
-						bx::memSet(&desc.CachedPSO, 0, sizeof(desc.CachedPSO) );
-					}
+					BX_TRACE("Failed to load cached graphics PSO (HRESULT 0x%08x).", _request.m_result);
+					bx::memSet(&desc.CachedPSO, 0, sizeof(desc.CachedPSO) );
 				}
 			}
 
-			if (NULL == pso)
+			if (NULL == _request.m_pso)
 			{
-				DX_CHECK(m_device->CreateGraphicsPipelineState(&desc
+				_request.m_result = m_device->CreateGraphicsPipelineState(
+					  &desc
 					, IID_ID3D12PipelineState
-					, (void**)&pso
-					) );
+					, (void**)&_request.m_pso
+					);
 			}
+		}
 
-			BGFX_FATAL(NULL != pso, Fatal::InvalidShader, "Failed to create PSO!");
+		ID3D12PipelineState* finishPipelineState(PipelineRequestD3D12& _request)
+		{
+			BGFX_FATAL(NULL != _request.m_pso
+				, Fatal::InvalidShader
+				, "Failed to create %s PSO (HRESULT 0x%08x)!"
+				, _request.m_compute ? "compute" : "graphics"
+				, _request.m_result
+				);
 
-			m_pipelineStateCache.add(hash, pso);
-
-			if (NULL != temp)
-			{
-				release(temp);
-			}
+			m_pipelineStateCache.add(_request.m_hash, _request.m_pso);
 
 			ID3DBlob* blob;
-			HRESULT hr = pso->GetCachedBlob(&blob);
+			HRESULT hr = _request.m_pso->GetCachedBlob(&blob);
+
 			if (SUCCEEDED(hr) )
 			{
-				void* data = blob->GetBufferPointer();
-				length = (uint32_t)blob->GetBufferSize();
-
-				g_callback->cacheWrite(hash, data, length);
+				g_callback->cacheWrite(_request.m_hash, blob->GetBufferPointer(), (uint32_t)blob->GetBufferSize() );
 
 				DX_RELEASE(blob, 0);
 			}
 
-			if (NULL != cachedData)
+			if (NULL != _request.m_cachedData)
 			{
-				bx::freePtr(cachedData);
+				bx::freePtr(_request.m_cachedData);
+				_request.m_cachedData = NULL;
 			}
 
-			psoMruAdd(key, pso);
-			return pso;
+			return _request.m_pso;
+		}
+
+		void requestPipelineStates(Frame* _render)
+		{
+			const FrameBufferHandle fbh = m_fbh;
+			m_pipelineRequestsDeferred = true;
+
+			SortKey key;
+			uint16_t view = UINT16_MAX;
+			const View* renderView = NULL;
+
+			for (uint32_t item = 0, numItems = _render->m_numRenderItems; item < numItems; ++item)
+			{
+				const bool isCompute = key.decode(_render->m_sortKeys[item], _render->m_viewRemap);
+
+				if (!isValid(key.m_program) )
+				{
+					continue;
+				}
+
+				if (isCompute)
+				{
+					getPipelineState(key.m_program);
+					continue;
+				}
+
+				if (view != key.m_view)
+				{
+					view       = key.m_view;
+					renderView = &_render->view(view);
+					m_fbh      = renderView->m_fbh;
+				}
+
+				const RenderDraw& draw = _render->m_renderItem[_render->m_sortValues[item] ].draw;
+
+				if (0 == draw.m_streamMask)
+				{
+					continue;
+				}
+
+				const VertexLayout* layouts[BGFX_CONFIG_MAX_VERTEX_STREAMS];
+				uint8_t numStreams = 0;
+
+				if (UINT32_MAX != draw.m_streamMask)
+				{
+					for (bx::BitMaskToIndexIteratorT it(draw.m_streamMask)
+						; !it.isDone()
+						; it.next(), numStreams++
+						)
+					{
+						const uint8_t idx = it.getIndex();
+						const VertexBufferD3D12& vb = m_vertexBuffers[draw.m_stream[idx].m_handle.idx];
+						const uint16_t decl = isValid(draw.m_stream[idx].m_layoutHandle)
+							? draw.m_stream[idx].m_layoutHandle.idx
+							: vb.m_layoutHandle.idx
+							;
+						layouts[numStreams] = &m_vertexLayouts[decl];
+					}
+				}
+
+				const DepthControl& depthControl = (UINT16_MAX != draw.m_depthBias)
+					? _render->m_frameCache.m_depthBiasCache.m_cache[draw.m_depthBias]
+					: renderView->m_depthBias
+					;
+
+				getPipelineState(
+					  draw.m_stateFlags
+					, draw.m_rgba
+					, draw.m_stencil
+					, numStreams
+					, layouts
+					, key.m_program
+					, uint8_t(draw.m_instanceDataStride/16)
+					, isValid(draw.m_indexBuffer) && !draw.isIndex16()
+					, depthControl.m_depthClamp
+					, depthControl.m_constant
+					, depthControl.m_slopeScale
+					, depthControl.m_clamp
+					, renderView->m_sampleMask & draw.m_sampleMask
+					);
+			}
+
+			m_pipelineRequestsDeferred = false;
+			m_fbh = fbh;
+
+			if (0 == m_numPipelineRequests)
+			{
+				return;
+			}
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				readPipelineCache(m_pipelineRequests[ii]);
+			}
+
+			parallelFor(m_numPipelineRequests, 1, createPipelineStates, this);
+
+			for (uint32_t ii = 0; ii < m_numPipelineRequests; ++ii)
+			{
+				finishPipelineState(m_pipelineRequests[ii]);
+			}
+
+			m_numPipelineRequests = 0;
+		}
+
+		static void createPipelineStates(uint32_t _begin, uint32_t _end, void* _userData)
+		{
+			RendererContextD3D12& context = *(RendererContextD3D12*)_userData;
+
+			for (uint32_t ii = _begin; ii < _end; ++ii)
+			{
+				context.createPipelineState(context.m_pipelineRequests[ii]);
+			}
 		}
 
 		uint16_t getSamplerState(const uint32_t* _flags, uint32_t _num, const float _palette[][4], const uint16_t* _lod = NULL)
@@ -5209,6 +5448,10 @@ namespace bgfx { namespace d3d12
 		Matrix4 m_predefinedUniforms[PredefinedUniform::Count];
 
 		StateCacheT<ID3D12PipelineState*> m_pipelineStateCache;
+
+		PipelineRequestD3D12 m_pipelineRequests[64];
+		uint32_t m_numPipelineRequests      = 0;
+		bool     m_pipelineRequestsDeferred = false;
 
 		struct PsoState
 		{
@@ -10841,6 +11084,12 @@ namespace bgfx { namespace d3d12
 		}
 
 		m_occlusionQuery.resolve(_render);
+
+		if (0 == (_render->m_debug&(BGFX_DEBUG_IFH|BGFX_DEBUG_WIREFRAME) )
+		&&  _render->m_flush)
+		{
+			requestPipelineStates(_render);
+		}
 
 		if (0 == (_render->m_debug&BGFX_DEBUG_IFH) )
 		{

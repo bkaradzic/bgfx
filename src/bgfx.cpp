@@ -121,20 +121,6 @@ namespace bgfx
 			m_superluminal.endEvent();
 		}
 
-		virtual uint32_t cacheReadSize(uint64_t /*_id*/) override
-		{
-			return 0;
-		}
-
-		virtual bool cacheRead(uint64_t /*_id*/, void* /*_data*/, uint32_t /*_size*/) override
-		{
-			return false;
-		}
-
-		virtual void cacheWrite(uint64_t /*_id*/, const void* /*_data*/, uint32_t /*_size*/) override
-		{
-		}
-
 		virtual void screenShot(const char* _filePath, uint32_t _width, uint32_t _height, uint32_t _pitch, TextureFormat::Enum _format, const void* _data, uint32_t _size, bool _yflip) override
 		{
 			BX_UNUSED(_filePath, _width, _height, _pitch, _data, _size, _yflip);
@@ -187,14 +173,6 @@ namespace bgfx
 		virtual void captureBegin(uint32_t /*_width*/, uint32_t /*_height*/, uint32_t /*_pitch*/, TextureFormat::Enum /*_format*/, bool /*_yflip*/) override
 		{
 			BX_TRACE("Warning: using capture without callback (a.k.a. pointless).");
-		}
-
-		virtual void captureEnd() override
-		{
-		}
-
-		virtual void captureFrame(const void* /*_data*/, uint32_t /*_size*/) override
-		{
 		}
 	};
 
@@ -1874,6 +1852,18 @@ namespace bgfx
 		bi.m_view = _id;
 	}
 
+	static void remapSortKeys(uint32_t _begin, uint32_t _end, void* _userData)
+	{
+		Frame& frame = *(Frame*)_userData;
+		const FrameArenaT<uint64_t, kDrawCallBlock>& submitKeys = frame.m_submitKeys;
+
+		for (uint32_t ii = _begin; ii < _end; ++ii)
+		{
+			frame.m_sortKeys[ii]   = SortKey::remapView(submitKeys[ii], frame.m_viewOrder);
+			frame.m_sortValues[ii] = RenderItemCount(ii);
+		}
+	}
+
 	void Frame::sort()
 	{
 		BGFX_PROFILER_SCOPE("bgfx/Sort", kColorSubmit);
@@ -1915,13 +1905,7 @@ namespace bgfx
 
 		reserveSortKeys(m_numRenderItems);
 
-		const FrameArenaT<uint64_t, kDrawCallBlock>& submitKeys = m_submitKeys;
-
-		for (uint32_t ii = 0, num = m_numRenderItems; ii < num; ++ii)
-		{
-			m_sortKeys[ii]   = SortKey::remapView(submitKeys[ii], m_viewOrder);
-			m_sortValues[ii] = RenderItemCount(ii);
-		}
+		parallelFor(m_numRenderItems, 16384, remapSortKeys, this);
 
 		s_ctx->reserveTemp(bx::max(
 			  m_numRenderItems
@@ -3771,6 +3755,21 @@ namespace bgfx
 			? RenderFrame::Exiting
 			: RenderFrame::Render
 			;
+	}
+
+	void parallelFor(uint32_t _num, uint32_t _grain, JobFn _fn, void* _userData)
+	{
+		if (_num <= _grain)
+		{
+			if (0 != _num)
+			{
+				_fn(0, _num, _userData);
+			}
+
+			return;
+		}
+
+		g_callback->parallelFor(_num, _grain, _fn, _userData);
 	}
 
 	void rendererUpdateUniforms(RendererContextI* _renderCtx, UniformBuffer* _uniformBuffer, uint32_t _begin, uint32_t _end)
@@ -8410,32 +8409,50 @@ namespace bgfx
 
 		virtual void profilerBegin(const char* _name, uint32_t _abgr, const char* _filePath, uint16_t _line) override
 		{
-			m_interface->vtbl->profiler_begin(m_interface, _name, _abgr, _filePath, _line);
+			if (NULL != m_interface->vtbl->profiler_begin)
+			{
+				m_interface->vtbl->profiler_begin(m_interface, _name, _abgr, _filePath, _line);
+			}
 		}
 
 		virtual void profilerBeginLiteral(const char* _name, uint32_t _abgr, const char* _filePath, uint16_t _line) override
 		{
-			m_interface->vtbl->profiler_begin_literal(m_interface, _name, _abgr, _filePath, _line);
+			if (NULL != m_interface->vtbl->profiler_begin_literal)
+			{
+				m_interface->vtbl->profiler_begin_literal(m_interface, _name, _abgr, _filePath, _line);
+			}
 		}
 
 		virtual void profilerEnd() override
 		{
-			m_interface->vtbl->profiler_end(m_interface);
+			if (NULL != m_interface->vtbl->profiler_end)
+			{
+				m_interface->vtbl->profiler_end(m_interface);
+			}
 		}
 
 		virtual uint32_t cacheReadSize(uint64_t _id) override
 		{
-			return m_interface->vtbl->cache_read_size(m_interface, _id);
+			return NULL != m_interface->vtbl->cache_read_size
+				? m_interface->vtbl->cache_read_size(m_interface, _id)
+				: CallbackI::cacheReadSize(_id)
+				;
 		}
 
 		virtual bool cacheRead(uint64_t _id, void* _data, uint32_t _size) override
 		{
-			return m_interface->vtbl->cache_read(m_interface, _id, _data, _size);
+			return NULL != m_interface->vtbl->cache_read
+				? m_interface->vtbl->cache_read(m_interface, _id, _data, _size)
+				: CallbackI::cacheRead(_id, _data, _size)
+				;
 		}
 
 		virtual void cacheWrite(uint64_t _id, const void* _data, uint32_t _size) override
 		{
-			m_interface->vtbl->cache_write(m_interface, _id, _data, _size);
+			if (NULL != m_interface->vtbl->cache_write)
+			{
+				m_interface->vtbl->cache_write(m_interface, _id, _data, _size);
+			}
 		}
 
 		virtual void screenShot(const char* _filePath, uint32_t _width, uint32_t _height, uint32_t _pitch, TextureFormat::Enum _format, const void* _data, uint32_t _size, bool _yflip) override
@@ -8445,17 +8462,38 @@ namespace bgfx
 
 		virtual void captureBegin(uint32_t _width, uint32_t _height, uint32_t _pitch, TextureFormat::Enum _format, bool _yflip) override
 		{
-			m_interface->vtbl->capture_begin(m_interface, _width, _height, _pitch, (bgfx_texture_format_t)_format, _yflip);
+			if (NULL != m_interface->vtbl->capture_begin)
+			{
+				m_interface->vtbl->capture_begin(m_interface, _width, _height, _pitch, (bgfx_texture_format_t)_format, _yflip);
+			}
 		}
 
 		virtual void captureEnd() override
 		{
-			m_interface->vtbl->capture_end(m_interface);
+			if (NULL != m_interface->vtbl->capture_end)
+			{
+				m_interface->vtbl->capture_end(m_interface);
+			}
 		}
 
 		virtual void captureFrame(const void* _data, uint32_t _size) override
 		{
-			m_interface->vtbl->capture_frame(m_interface, _data, _size);
+			if (NULL != m_interface->vtbl->capture_frame)
+			{
+				m_interface->vtbl->capture_frame(m_interface, _data, _size);
+			}
+		}
+
+		virtual void parallelFor(uint32_t _num, uint32_t _grain, JobFn _fn, void* _userData) override
+		{
+			if (NULL != m_interface->vtbl->parallel_for)
+			{
+				m_interface->vtbl->parallel_for(m_interface, _num, _grain, _fn, _userData);
+			}
+			else
+			{
+				CallbackI::parallelFor(_num, _grain, _fn, _userData);
+			}
 		}
 
 		bgfx_callback_interface_t* m_interface;
