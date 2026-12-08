@@ -90,6 +90,9 @@ makefile instead. For more control, you can directly use ``genie`` to generate t
 General (Makefile wrapper)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+.. note:: Makefile is provided to jump start building. It covers some basic options and platforms.
+   To get full set of build options see GENie or bgfx.cmake below.
+
 ::
 
     cd bgfx
@@ -109,9 +112,8 @@ Configuration is ``<platform>-<debug/release>[32/64]``. For example:
 
     linux-gcc-release64, wasm-debug, wasm-release, osx-arm64-debug, osx-arm64-release, android-arm64-release, etc.
 
-
-General (Directly with GENie)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+General (GENie)
+~~~~~~~~~~~~~~~
 
 Inspect the available options by invoking GENie with the ``--help`` option (where ``<platform>`` is ``linux``, ``windows``, or ``darwin``):
 ::
@@ -258,7 +260,7 @@ For tvOS, generate gmake projects with ``--gcc=tvos-arm64``:
     ../bx/tools/bin/darwin/genie --gcc=tvos-arm64 gmake
     make -R -C .build/projects/gmake-tvos-arm64 config=release
 
-For more options, see `General (directly with GENie) <#general-directly-with-genie>`_.
+For more options, see `General (GENie) <#general-directly-with-genie>`_.
 
 WinRT / UWP
 ~~~~~~~~~~~
@@ -267,14 +269,14 @@ WinRT / UWP
 
     ..\bx\tools\bin\windows\genie --vs=winstore100 vs2022
 
-For more options, see `General (directly with GENie) <#general-directly-with-genie>`_.
+For more options, see `General (GENie) <#general-directly-with-genie>`_.
 Build the resulting solution and deploy to device.
 
 .. note:: Shaders will need to be compiled with the appropriate target profile for your platform.
 
 
 Amalgamated Build
------------------
+~~~~~~~~~~~~~~~~~
 
 For ease of integration with other build systems, the bgfx library can be built
 with a single .cpp file. It's only necessary to build
@@ -282,7 +284,7 @@ with a single .cpp file. It's only necessary to build
 inside a different build system.
 
 Tools
------
+~~~~~
 
 To build bgfx project files for tools, use ``--with-tools`` option:
 
@@ -291,28 +293,16 @@ To build bgfx project files for tools, use ``--with-tools`` option:
     ..\bx\tools\bin\windows\genie --with-tools vs2022
 
 
-Alternative build systems
--------------------------
+CMake
+~~~~~
 
-**CMake**
+CMake 3.21 or newer is required.
 
- - https://github.com/bkaradzic/bgfx.cmake
- - https://github.com/JoshuaBrookover/bgfx.cmake#bgfxcmake
- - https://github.com/pr0g/sdl-bgfx-imgui-starter#sdl-bgfx-imgui-starter
- - https://github.com/yuki-koyama/hello-bgfx
- - https://github.com/ataulien/bgfx-cmake
+::
 
-**fips** is a high-level build system wrapper written in Python for C/C++ projects.
-https://github.com/floooh/fips#fips
+    git clone https://github.com/bkaradzic/bgfx.cmake.git
+    cd bgfx.cmake
+    cmake -S. -Bcmake-build # $CMakeOptions
+    cmake --build cmake-build
 
-**Conan** package
-https://github.com/firefalcom/bgfx-conan
-
-Minimal example without bgfx's example harness
-----------------------------------------------
-
-This project demonstrates minimal amount of code needed to integrate bgfx with GLFW, but without
-any of existing bgfx example harness. It also demonstrates how to build bgfx with alternative build
-system.
-
-https://github.com/jpcy/bgfx-minimal-example
+More info: https://github.com/bkaradzic/bgfx.cmake#bgfxcmake
