@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tools &mdash; bgfx 1.168.9622 documentation</title>
+  <title>Tools &mdash; bgfx 1.175.9678 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9080174b"></script>
+      <script src="_static/documentation_options.js?v=0bc6eb14"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -54,6 +54,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#defines">Defines</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#predefined-uniforms">Predefined Uniforms</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#vertex-shader-attributes">Vertex Shader Attributes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#fragment-shader-outputs">Fragment Shader Outputs</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#options">Options</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#building-shaders">Building shaders</a></li>
 </ul>
@@ -445,6 +446,29 @@ The semantic must be <code class="docutils literal notranslate"><span class="pre
 <span class="n">vec4</span> <span class="n">i_data4</span> <span class="p">:</span> <span class="n">TEXCOORD3</span><span class="p">;</span>
 </pre></div>
 </div>
+</section>
+<section id="fragment-shader-outputs">
+<h3>Fragment Shader Outputs<a class="headerlink" href="#fragment-shader-outputs" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">gl_FragData[N]</span></code> is a <code class="docutils literal notranslate"><span class="pre">vec4</span></code> output, unless <code class="docutils literal notranslate"><span class="pre">varying.def.sc</span></code> gives it another type. A fragment shader
+that writes an attachment of another type, for example an integer one, declares it in <code class="docutils literal notranslate"><span class="pre">varying.def.sc</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">uvec4</span> <span class="n">gl_FragData</span><span class="p">[</span><span class="mi">1</span><span class="p">];</span>
+</pre></div>
+</div>
+<p>and writes that type to it:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>$input v_texcoord0
+
+void main()
+{
+    gl_FragData[0] = texture2D(s_tex, v_texcoord0);
+    gl_FragData[1] = uvec4(u_id);
+}
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">gl_FragColor</span></code> is <code class="docutils literal notranslate"><span class="pre">gl_FragData[0]</span></code>, and has its type.</p>
+<p>The declaration applies to every fragment shader that is compiled with that <code class="docutils literal notranslate"><span class="pre">varying.def.sc</span></code>.</p>
+<p>The type of an output has to match the frame buffer attachment it is written to. A debug build of bgfx
+asserts when it doesn’t, if <code class="docutils literal notranslate"><span class="pre">Init::debug</span></code> is set, and <code class="docutils literal notranslate"><span class="pre">BGFX_DIAGNOSTIC_DRAW_VALIDATION</span></code> is set in
+<code class="docutils literal notranslate"><span class="pre">Init::diagnostics</span></code>.</p>
 </section>
 <section id="options">
 <h3>Options<a class="headerlink" href="#options" title="Link to this heading"></a></h3>

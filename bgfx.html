@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API Reference &mdash; bgfx 1.168.9622 documentation</title>
+  <title>API Reference &mdash; bgfx 1.175.9678 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9080174b"></script>
+      <script src="_static/documentation_options.js?v=0bc6eb14"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -54,15 +54,18 @@
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_DIAGNOSTIC_GPU_VALIDATION"><code class="docutils literal notranslate"><span class="pre">BGFX_DIAGNOSTIC_GPU_VALIDATION</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_DIAGNOSTIC_SYNC_VALIDATION"><code class="docutils literal notranslate"><span class="pre">BGFX_DIAGNOSTIC_SYNC_VALIDATION</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_DIAGNOSTIC_SERIALIZE"><code class="docutils literal notranslate"><span class="pre">BGFX_DIAGNOSTIC_SERIALIZE</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#c.BGFX_DIAGNOSTIC_DRAW_VALIDATION"><code class="docutils literal notranslate"><span class="pre">BGFX_DIAGNOSTIC_DRAW_VALIDATION</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_NONE"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_NONE</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_SOFTWARE_RASTERIZER"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_SOFTWARE_RASTERIZER</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_AMD"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_AMD</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_APPLE"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_APPLE</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_ARM"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_ARM</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_GOOGLE"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_GOOGLE</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_IMAGINATION"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_IMAGINATION</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_INTEL"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_INTEL</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_MICROSOFT"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_MICROSOFT</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_NVIDIA"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_NVIDIA</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#c.BGFX_PCI_ID_QUALCOMM"><code class="docutils literal notranslate"><span class="pre">BGFX_PCI_ID_QUALCOMM</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#_CPPv4N4bgfx4InitE"><code class="docutils literal notranslate"><span class="pre">bgfx::Init</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#_CPPv4N4bgfx4initERK4Init"><code class="docutils literal notranslate"><span class="pre">init()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#_CPPv4N4bgfx8shutdownEv"><code class="docutils literal notranslate"><span class="pre">shutdown()</span></code></a></li>
@@ -231,6 +234,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_SRGB"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_SRGB</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_BLIT_DST"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_BLIT_DST</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_READ_BACK"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_READ_BACK</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_RT_TRANSIENT"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_RT_TRANSIENT</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_EXTERNAL_SHARED"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_EXTERNAL_SHARED</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_SRGB_MUTABLE"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_SRGB_MUTABLE</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#c.BGFX_TEXTURE_RT_WRITE_ONLY"><code class="docutils literal notranslate"><span class="pre">BGFX_TEXTURE_RT_WRITE_ONLY</span></code></a></li>
@@ -368,6 +372,12 @@
 </dd></dl>
 
 <dl class="cpp macro">
+<dt class="sig sig-object cpp" id="c.BGFX_DIAGNOSTIC_DRAW_VALIDATION">
+<span class="target" id="defines_8h_1ad77dde7c60b588d46bbf18eec8984589"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_DIAGNOSTIC_DRAW_VALIDATION</span></span></span><a class="headerlink" href="#c.BGFX_DIAGNOSTIC_DRAW_VALIDATION" title="Link to this definition"></a><br /></dt>
+<dd><p>Check that the type of every fragment shader output a draw call writes matches the frame buffer attachment it’s written to. Requires <code class="docutils literal notranslate"><span class="pre">Init::debug</span></code>. </p>
+</dd></dl>
+
+<dl class="cpp macro">
 <dt class="sig sig-object cpp" id="c.BGFX_PCI_ID_NONE">
 <span class="target" id="defines_8h_1a92e8db81cd0b751a6abecfd7c1977b61"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_PCI_ID_NONE</span></span></span><a class="headerlink" href="#c.BGFX_PCI_ID_NONE" title="Link to this definition"></a><br /></dt>
 <dd><p>Autoselect adapter. </p>
@@ -404,6 +414,12 @@
 </dd></dl>
 
 <dl class="cpp macro">
+<dt class="sig sig-object cpp" id="c.BGFX_PCI_ID_IMAGINATION">
+<span class="target" id="defines_8h_1a87dd65451c1d4708fc88554fd3e3e369"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_PCI_ID_IMAGINATION</span></span></span><a class="headerlink" href="#c.BGFX_PCI_ID_IMAGINATION" title="Link to this definition"></a><br /></dt>
+<dd><p>Imagination adapter. </p>
+</dd></dl>
+
+<dl class="cpp macro">
 <dt class="sig sig-object cpp" id="c.BGFX_PCI_ID_INTEL">
 <span class="target" id="defines_8h_1a2f3ca85ec971d2a6e98f63b60de61755"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_PCI_ID_INTEL</span></span></span><a class="headerlink" href="#c.BGFX_PCI_ID_INTEL" title="Link to this definition"></a><br /></dt>
 <dd><p>Intel adapter. </p>
@@ -419,6 +435,12 @@
 <dt class="sig sig-object cpp" id="c.BGFX_PCI_ID_NVIDIA">
 <span class="target" id="defines_8h_1a19a4997d1bcf83055bfd3bf8274b593b"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_PCI_ID_NVIDIA</span></span></span><a class="headerlink" href="#c.BGFX_PCI_ID_NVIDIA" title="Link to this definition"></a><br /></dt>
 <dd><p>NVIDIA adapter. </p>
+</dd></dl>
+
+<dl class="cpp macro">
+<dt class="sig sig-object cpp" id="c.BGFX_PCI_ID_QUALCOMM">
+<span class="target" id="defines_8h_1a4ac3a876f27005c3719ff4a687c84a09"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_PCI_ID_QUALCOMM</span></span></span><a class="headerlink" href="#c.BGFX_PCI_ID_QUALCOMM" title="Link to this definition"></a><br /></dt>
+<dd><p>Qualcomm adapter. </p>
 </dd></dl>
 
 <dl class="cpp struct">
@@ -575,15 +597,15 @@
 </dd></dl>
 
 <dl class="cpp var">
-<dt class="sig sig-object cpp" id="_CPPv4N4bgfx4Init6Limits18maxTransientVbSizeE">
-<span id="_CPPv3N4bgfx4Init6Limits18maxTransientVbSizeE"></span><span id="_CPPv2N4bgfx4Init6Limits18maxTransientVbSizeE"></span><span id="bgfx::Init::Limits::maxTransientVbSize__uint32_t"></span><span class="target" id="structbgfx_1_1_init_1_1_limits_1a898b3630090c8c395c71e3c1760daf8f"></span><span class="n"><span class="pre">uint32_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">maxTransientVbSize</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx4Init6Limits18maxTransientVbSizeE" title="Link to this definition"></a><br /></dt>
-<dd><p>Maximum transient vertex buffer size. </p>
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx4Init6Limits18minTransientVbSizeE">
+<span id="_CPPv3N4bgfx4Init6Limits18minTransientVbSizeE"></span><span id="_CPPv2N4bgfx4Init6Limits18minTransientVbSizeE"></span><span id="bgfx::Init::Limits::minTransientVbSize__uint32_t"></span><span class="target" id="structbgfx_1_1_init_1_1_limits_1a234ecbd09e01d185ed586509050b23ae"></span><span class="n"><span class="pre">uint32_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">minTransientVbSize</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx4Init6Limits18minTransientVbSizeE" title="Link to this definition"></a><br /></dt>
+<dd><p>Minimum transient vertex buffer size, it grows on demand. </p>
 </dd></dl>
 
 <dl class="cpp var">
-<dt class="sig sig-object cpp" id="_CPPv4N4bgfx4Init6Limits18maxTransientIbSizeE">
-<span id="_CPPv3N4bgfx4Init6Limits18maxTransientIbSizeE"></span><span id="_CPPv2N4bgfx4Init6Limits18maxTransientIbSizeE"></span><span id="bgfx::Init::Limits::maxTransientIbSize__uint32_t"></span><span class="target" id="structbgfx_1_1_init_1_1_limits_1a156790fca5081eade06d8df4d7f0f82d"></span><span class="n"><span class="pre">uint32_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">maxTransientIbSize</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx4Init6Limits18maxTransientIbSizeE" title="Link to this definition"></a><br /></dt>
-<dd><p>Maximum transient index buffer size. </p>
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx4Init6Limits18minTransientIbSizeE">
+<span id="_CPPv3N4bgfx4Init6Limits18minTransientIbSizeE"></span><span id="_CPPv2N4bgfx4Init6Limits18minTransientIbSizeE"></span><span id="bgfx::Init::Limits::minTransientIbSize__uint32_t"></span><span class="target" id="structbgfx_1_1_init_1_1_limits_1a7194adbfa8cf0700ff0ae5c6c1e973d6"></span><span class="n"><span class="pre">uint32_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">minTransientIbSize</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx4Init6Limits18minTransientIbSizeE" title="Link to this definition"></a><br /></dt>
+<dd><p>Minimum transient index buffer size, it grows on demand. </p>
 </dd></dl>
 
 <dl class="cpp var">
@@ -796,6 +818,62 @@ identical to their <code class="docutils literal notranslate"><span class="pre">
 </dd></dl>
 
 <dl class="cpp struct">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpaceE">
+<span id="_CPPv3N4bgfx10ColorSpaceE"></span><span id="_CPPv2N4bgfx10ColorSpaceE"></span><span id="bgfx::ColorSpace"></span><span class="target" id="structbgfx_1_1_color_space"></span><span class="k"><span class="pre">struct</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">ColorSpace</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpaceE" title="Link to this definition"></a><br /></dt>
+<dd><p>Swap chain color space: the primaries and the transfer function the color buffer’s values are presented as. The compositor takes them from there to the display. See: <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_swap_chain_1a8611f47dfb4cea1a4914f03d1c73c3c2"><span class="std std-ref"><span class="pre">SwapChain::colorSpace</span></span></a></code>, <code class="docutils literal notranslate"><span class="pre">Caps::colorSpace</span></code>. </p>
+<p><dl class="simple">
+<dt><strong>Attention</strong></dt><dd><p>C99’s equivalent binding is <code class="docutils literal notranslate"><span class="pre">bgfx_color_space_t</span></code>. </p>
+</dd>
+</dl>
+</p>
+<div class="breathe-sectiondef docutils container">
+<p class="breathe-sectiondef-title rubric" id="breathe-section-title-public-types">Public Types</p>
+<dl class="cpp enum">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4EnumE">
+<span id="_CPPv3N4bgfx10ColorSpace4EnumE"></span><span id="_CPPv2N4bgfx10ColorSpace4EnumE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdd"></span><span class="k"><span class="pre">enum</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Enum</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4EnumE" title="Link to this definition"></a><br /></dt>
+<dd><p>Color spaces: </p>
+<p><em>Values:</em></p>
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum4SrgbE">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum4SrgbE"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum4SrgbE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdda0dc73afa608b10117afeebe65a80970a"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Srgb</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum4SrgbE" title="Link to this definition"></a><br /></dt>
+<dd><p>sRGB: BT.709 primaries, sRGB transfer function. </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum9DisplayP3E">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum9DisplayP3E"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum9DisplayP3E"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdda8ca175fad99c8bf491e041d1a11f3515"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">DisplayP3</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum9DisplayP3E" title="Link to this definition"></a><br /></dt>
+<dd><p>Display P3: P3 primaries, D65 white point, sRGB transfer function. </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum5ScRgbE">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum5ScRgbE"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum5ScRgbE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdda0a7e8547eaa57c29e5a0a05b069633fa"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">ScRgb</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum5ScRgbE" title="Link to this definition"></a><br /></dt>
+<dd><p>scRGB: BT.709 primaries, linear. 1.0 is SDR white, values above it are brighter (HDR), values below 0.0 are colors outside of BT.709 gamut. Needs floating point color format (<code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_texture_format_1a4fa5bcce97c848cf091d954362e501e6adadd1cd35bb81b2b43f396a5f5903ac4"><span class="std std-ref"><span class="pre">TextureFormat::RGBA16F</span></span></a></code>). </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum8Bt2100PqE">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum8Bt2100PqE"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum8Bt2100PqE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fddaa83ade5240c42c6cf8bcd0ed67e5f610"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Bt2100Pq</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum8Bt2100PqE" title="Link to this definition"></a><br /></dt>
+<dd><p>HDR10: BT.2020 primaries, SMPTE ST 2084 (PQ) transfer function. 1.0 is 10000 cd/m^2. Needs at least 10-bit color format (<code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_texture_format_1a4fa5bcce97c848cf091d954362e501e6a7c125c1a4eceb2bbc6f7600bb7ccdf92"><span class="std std-ref"><span class="pre">TextureFormat::RGB10A2</span></span></a></code>). </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum9Bt2100HlgE">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum9Bt2100HlgE"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum9Bt2100HlgE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdda6f377d8e77ae9d2dcbc9b889fd345780"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Bt2100Hlg</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum9Bt2100HlgE" title="Link to this definition"></a><br /></dt>
+<dd><p>HLG: BT.2020 primaries, ARIB STD-B67 (HLG) transfer function. Needs at least 10-bit color format (<code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_texture_format_1a4fa5bcce97c848cf091d954362e501e6a7c125c1a4eceb2bbc6f7600bb7ccdf92"><span class="std std-ref"><span class="pre">TextureFormat::RGB10A2</span></span></a></code>). </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx10ColorSpace4Enum5CountE">
+<span id="_CPPv3N4bgfx10ColorSpace4Enum5CountE"></span><span id="_CPPv2N4bgfx10ColorSpace4Enum5CountE"></span><span class="target" id="structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fddaed34942cedcf55a08d06c057d44b8e30"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Count</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx10ColorSpace4Enum5CountE" title="Link to this definition"></a><br /></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</div>
+</dd></dl>
+
+<dl class="cpp struct">
 <dt class="sig sig-object cpp" id="_CPPv4N4bgfx9SwapChainE">
 <span id="_CPPv3N4bgfx9SwapChainE"></span><span id="_CPPv2N4bgfx9SwapChainE"></span><span id="bgfx::SwapChain"></span><span class="target" id="structbgfx_1_1_swap_chain"></span><span class="k"><span class="pre">struct</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">SwapChain</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9SwapChainE" title="Link to this definition"></a><br /></dt>
 <dd><p>Swap chain description. </p>
@@ -840,6 +918,12 @@ identical to their <code class="docutils literal notranslate"><span class="pre">
 <dt class="sig sig-object cpp" id="_CPPv4N4bgfx9SwapChain11formatColorE">
 <span id="_CPPv3N4bgfx9SwapChain11formatColorE"></span><span id="_CPPv2N4bgfx9SwapChain11formatColorE"></span><span id="bgfx::SwapChain::formatColor__TextureFormat::Enum"></span><span class="target" id="structbgfx_1_1_swap_chain_1a29c9b5df96eeae11af4ec8a189a5ded8"></span><a class="reference internal" href="#_CPPv4N4bgfx13TextureFormatE" title="bgfx::TextureFormat"><span class="n"><span class="pre">TextureFormat</span></span></a><span class="p"><span class="pre">::</span></span><a class="reference internal" href="#_CPPv4N4bgfx13TextureFormat4EnumE" title="bgfx::TextureFormat::Enum"><span class="n"><span class="pre">Enum</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">formatColor</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9SwapChain11formatColorE" title="Link to this definition"></a><br /></dt>
 <dd><p>Color format. </p>
+</dd></dl>
+
+<dl class="cpp var">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx9SwapChain10colorSpaceE">
+<span id="_CPPv3N4bgfx9SwapChain10colorSpaceE"></span><span id="_CPPv2N4bgfx9SwapChain10colorSpaceE"></span><span id="bgfx::SwapChain::colorSpace__ColorSpace::Enum"></span><span class="target" id="structbgfx_1_1_swap_chain_1a8611f47dfb4cea1a4914f03d1c73c3c2"></span><a class="reference internal" href="#_CPPv4N4bgfx10ColorSpaceE" title="bgfx::ColorSpace"><span class="n"><span class="pre">ColorSpace</span></span></a><span class="p"><span class="pre">::</span></span><a class="reference internal" href="#_CPPv4N4bgfx10ColorSpace4EnumE" title="bgfx::ColorSpace::Enum"><span class="n"><span class="pre">Enum</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">colorSpace</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9SwapChain10colorSpaceE" title="Link to this definition"></a><br /></dt>
+<dd><p>Color space the color buffer’s values are in. <code class="docutils literal notranslate"><span class="pre">ColorSpace::Count</span></code> leaves it to <code class="docutils literal notranslate"><span class="pre">BGFX_SWAP_CHAIN_HDR10</span></code> and <code class="docutils literal notranslate"><span class="pre">formatColor</span></code>: with the flag set <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_texture_format_1a4fa5bcce97c848cf091d954362e501e6adadd1cd35bb81b2b43f396a5f5903ac4"><span class="std std-ref"><span class="pre">TextureFormat::RGBA16F</span></span></a></code> is <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fdda0a7e8547eaa57c29e5a0a05b069633fa"><span class="std std-ref"><span class="pre">ColorSpace::ScRgb</span></span></a></code> and <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_texture_format_1a4fa5bcce97c848cf091d954362e501e6a7c125c1a4eceb2bbc6f7600bb7ccdf92"><span class="std std-ref"><span class="pre">TextureFormat::RGB10A2</span></span></a></code> is <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_color_space_1a0809b72d11a8c77d73ad070120f03fddaa83ade5240c42c6cf8bcd0ed67e5f610"><span class="std std-ref"><span class="pre">ColorSpace::Bt2100Pq</span></span></a></code>, otherwise it is the platform’s default (sRGB; on macOS and iOS the display’s own, not color managed). A color space <code class="docutils literal notranslate"><span class="pre">Caps::colorSpace</span></code> doesn’t have, or the window’s surface has no <code class="docutils literal notranslate"><span class="pre">formatColor</span></code> for, is ignored. </p>
 </dd></dl>
 
 <dl class="cpp var">
@@ -1438,6 +1522,50 @@ identical to their <code class="docutils literal notranslate"><span class="pre">
 <h4>Statistics<a class="headerlink" href="#statistics" title="Link to this heading"></a></h4>
 <p>Per-frame rendering statistics.</p>
 <dl class="cpp struct">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsTypeE">
+<span id="_CPPv3N4bgfx13ViewStatsTypeE"></span><span id="_CPPv2N4bgfx13ViewStatsTypeE"></span><span id="bgfx::ViewStatsType"></span><span class="target" id="structbgfx_1_1_view_stats_type"></span><span class="k"><span class="pre">struct</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">ViewStatsType</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsTypeE" title="Link to this definition"></a><br /></dt>
+<dd><p>View stats type. </p>
+<p><dl class="simple">
+<dt><strong>Attention</strong></dt><dd><p>C99’s equivalent binding is <code class="docutils literal notranslate"><span class="pre">bgfx_view_stats_type_t</span></code>. </p>
+</dd>
+</dl>
+</p>
+<div class="breathe-sectiondef docutils container">
+<p class="breathe-sectiondef-title rubric" id="breathe-section-title-public-types">Public Types</p>
+<dl class="cpp enum">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsType4EnumE">
+<span id="_CPPv3N4bgfx13ViewStatsType4EnumE"></span><span id="_CPPv2N4bgfx13ViewStatsType4EnumE"></span><span class="target" id="structbgfx_1_1_view_stats_type_1a87b9df94b75f79b2c44f6d4f6a95a5b2"></span><span class="k"><span class="pre">enum</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Enum</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsType4EnumE" title="Link to this definition"></a><br /></dt>
+<dd><p>View stats types: </p>
+<p><em>Values:</em></p>
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsType4Enum4BlitE">
+<span id="_CPPv3N4bgfx13ViewStatsType4Enum4BlitE"></span><span id="_CPPv2N4bgfx13ViewStatsType4Enum4BlitE"></span><span class="target" id="structbgfx_1_1_view_stats_type_1a87b9df94b75f79b2c44f6d4f6a95a5b2a6ff91bc73ca438e221e27ff09ab085b6"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Blit</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsType4Enum4BlitE" title="Link to this definition"></a><br /></dt>
+<dd><p>Blits submitted to the view. </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsType4Enum7ComputeE">
+<span id="_CPPv3N4bgfx13ViewStatsType4Enum7ComputeE"></span><span id="_CPPv2N4bgfx13ViewStatsType4Enum7ComputeE"></span><span class="target" id="structbgfx_1_1_view_stats_type_1a87b9df94b75f79b2c44f6d4f6a95a5b2a8dc5a9e5ba58170a4be635c07f9891a9"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Compute</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsType4Enum7ComputeE" title="Link to this definition"></a><br /></dt>
+<dd><p>Compute dispatches submitted to the view. </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsType4Enum4DrawE">
+<span id="_CPPv3N4bgfx13ViewStatsType4Enum4DrawE"></span><span id="_CPPv2N4bgfx13ViewStatsType4Enum4DrawE"></span><span class="target" id="structbgfx_1_1_view_stats_type_1a87b9df94b75f79b2c44f6d4f6a95a5b2a172246bb0df3f67c656a3176814368f8"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Draw</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsType4Enum4DrawE" title="Link to this definition"></a><br /></dt>
+<dd><p>Draw calls submitted to the view. </p>
+</dd></dl>
+
+<dl class="cpp enumerator">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx13ViewStatsType4Enum5CountE">
+<span id="_CPPv3N4bgfx13ViewStatsType4Enum5CountE"></span><span id="_CPPv2N4bgfx13ViewStatsType4Enum5CountE"></span><span class="target" id="structbgfx_1_1_view_stats_type_1a87b9df94b75f79b2c44f6d4f6a95a5b2a120a681c8681c4fdbd32146692f56567"></span><span class="k"><span class="pre">enumerator</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">Count</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx13ViewStatsType4Enum5CountE" title="Link to this definition"></a><br /></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</div>
+</dd></dl>
+
+<dl class="cpp struct">
 <dt class="sig sig-object cpp" id="_CPPv4N4bgfx9ViewStatsE">
 <span id="_CPPv3N4bgfx9ViewStatsE"></span><span id="_CPPv2N4bgfx9ViewStatsE"></span><span id="bgfx::ViewStats"></span><span class="target" id="structbgfx_1_1_view_stats"></span><span class="k"><span class="pre">struct</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">ViewStats</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9ViewStatsE" title="Link to this definition"></a><br /></dt>
 <dd><p>View stats. </p>
@@ -1458,6 +1586,12 @@ identical to their <code class="docutils literal notranslate"><span class="pre">
 <dt class="sig sig-object cpp" id="_CPPv4N4bgfx9ViewStats4viewE">
 <span id="_CPPv3N4bgfx9ViewStats4viewE"></span><span id="_CPPv2N4bgfx9ViewStats4viewE"></span><span id="bgfx::ViewStats::view__ViewId"></span><span class="target" id="structbgfx_1_1_view_stats_1aa66982ced24c30af890b6ef7dcdb8b96"></span><span class="n"><span class="pre">ViewId</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">view</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9ViewStats4viewE" title="Link to this definition"></a><br /></dt>
 <dd><p>View id. </p>
+</dd></dl>
+
+<dl class="cpp var">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx9ViewStats4typeE">
+<span id="_CPPv3N4bgfx9ViewStats4typeE"></span><span id="_CPPv2N4bgfx9ViewStats4typeE"></span><span id="bgfx::ViewStats::type__ViewStatsType::Enum"></span><span class="target" id="structbgfx_1_1_view_stats_1a7895011d4a5a64683d42b780d52fe827"></span><a class="reference internal" href="#_CPPv4N4bgfx13ViewStatsTypeE" title="bgfx::ViewStatsType"><span class="n"><span class="pre">ViewStatsType</span></span></a><span class="p"><span class="pre">::</span></span><a class="reference internal" href="#_CPPv4N4bgfx13ViewStatsType4EnumE" title="bgfx::ViewStatsType::Enum"><span class="n"><span class="pre">Enum</span></span></a><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">type</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx9ViewStats4typeE" title="Link to this definition"></a><br /></dt>
+<dd><p>View stats type. </p>
 </dd></dl>
 
 <dl class="cpp var">
@@ -1805,9 +1939,9 @@ identical to their <code class="docutils literal notranslate"><span class="pre">
 </dd></dl>
 
 <dl class="cpp var">
-<dt class="sig sig-object cpp" id="_CPPv4N4bgfx5Stats8numViewsE">
-<span id="_CPPv3N4bgfx5Stats8numViewsE"></span><span id="_CPPv2N4bgfx5Stats8numViewsE"></span><span id="bgfx::Stats::numViews__uint16_t"></span><span class="target" id="structbgfx_1_1_stats_1ab9ecae87a64e8f540219bec6f2b17f08"></span><span class="n"><span class="pre">uint16_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">numViews</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx5Stats8numViewsE" title="Link to this definition"></a><br /></dt>
-<dd><p>Number of view stats. </p>
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx5Stats12numViewStatsE">
+<span id="_CPPv3N4bgfx5Stats12numViewStatsE"></span><span id="_CPPv2N4bgfx5Stats12numViewStatsE"></span><span id="bgfx::Stats::numViewStats__uint16_t"></span><span class="target" id="structbgfx_1_1_stats_1adec3beeffdc6de582acff6a8c7308898"></span><span class="n"><span class="pre">uint16_t</span></span><span class="w"> </span><span class="sig-name descname"><span class="n"><span class="pre">numViewStats</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx5Stats12numViewStatsE" title="Link to this definition"></a><br /></dt>
+<dd><p>Number of view stats. View has one for each type of work submitted to it. See: <code class="docutils literal notranslate"><a class="reference internal" href="#structbgfx_1_1_view_stats_type"><span class="std std-ref"><span class="pre">bgfx::ViewStatsType</span></span></a></code></p>
 </dd></dl>
 
 <dl class="cpp var">
@@ -1889,6 +2023,12 @@ It is only necessary to use these APIs in conjunction with creating windows.</p>
 <dd><p>GL context, or D3D device. </p>
 </dd></dl>
 
+<dl class="cpp var">
+<dt class="sig sig-object cpp" id="_CPPv4N4bgfx12InternalData5queueE">
+<span id="_CPPv3N4bgfx12InternalData5queueE"></span><span id="_CPPv2N4bgfx12InternalData5queueE"></span><span id="bgfx::InternalData::queue__voidP"></span><span class="target" id="structbgfx_1_1_internal_data_1af6abc1ccc1b03729538ff472994f7428"></span><span class="kt"><span class="pre">void</span></span><span class="w"> </span><span class="p"><span class="pre">*</span></span><span class="sig-name descname"><span class="n"><span class="pre">queue</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx12InternalData5queueE" title="Link to this definition"></a><br /></dt>
+<dd><p>D3D12 or Metal command queue. </p>
+</dd></dl>
+
 </div>
 </dd></dl>
 
@@ -1912,7 +2052,7 @@ It is only necessary to use these APIs in conjunction with creating windows.</p>
 <dl class="cpp var">
 <dt class="sig sig-object cpp" id="_CPPv4N4bgfx12PlatformData5queueE">
 <span id="_CPPv3N4bgfx12PlatformData5queueE"></span><span id="_CPPv2N4bgfx12PlatformData5queueE"></span><span id="bgfx::PlatformData::queue__voidP"></span><span class="target" id="structbgfx_1_1_platform_data_1a412092bec4f50d6e9741d5bb430a77c5"></span><span class="kt"><span class="pre">void</span></span><span class="w"> </span><span class="p"><span class="pre">*</span></span><span class="sig-name descname"><span class="n"><span class="pre">queue</span></span></span><a class="headerlink" href="#_CPPv4N4bgfx12PlatformData5queueE" title="Link to this definition"></a><br /></dt>
-<dd><p>D3D12 Queue. If <code class="docutils literal notranslate"><span class="pre">NULL</span></code> bgfx will create queue. </p>
+<dd><p>D3D12 or Metal command queue. If <code class="docutils literal notranslate"><span class="pre">NULL</span></code> bgfx will create queue. </p>
 </dd></dl>
 
 <dl class="cpp var">
@@ -7183,6 +7323,12 @@ Blit is performed on GPU, and it is ordered within the view, same as texture bli
 <dt class="sig sig-object cpp" id="c.BGFX_TEXTURE_READ_BACK">
 <span class="target" id="defines_8h_1ad4152b462fea0ac4574859c63cd59d71"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_TEXTURE_READ_BACK</span></span></span><a class="headerlink" href="#c.BGFX_TEXTURE_READ_BACK" title="Link to this definition"></a><br /></dt>
 <dd><p>Texture will be used for read back from GPU. </p>
+</dd></dl>
+
+<dl class="cpp macro">
+<dt class="sig sig-object cpp" id="c.BGFX_TEXTURE_RT_TRANSIENT">
+<span class="target" id="defines_8h_1a67008cf6d8f5252e2c1c374daea6a7b5"></span><span class="sig-name descname"><span class="n"><span class="pre">BGFX_TEXTURE_RT_TRANSIENT</span></span></span><a class="headerlink" href="#c.BGFX_TEXTURE_RT_TRANSIENT" title="Link to this definition"></a><br /></dt>
+<dd><p>Render target’s contents are kept only within a render pass: not loaded, not stored (a multisampled one is still resolved). Its memory is not allocated where the renderer can do without it. </p>
 </dd></dl>
 
 <dl class="cpp macro">

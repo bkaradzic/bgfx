@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Index &mdash; bgfx 1.168.9622 documentation</title>
+  <title>Index &mdash; bgfx 1.175.9678 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9080174b"></script>
+      <script src="_static/documentation_options.js?v=0bc6eb14"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -223,6 +223,22 @@
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx5clearE13TextureHandle7uint8_t7uint8_t8uint16_t8uint16_t">bgfx::clear (C++ function)</a>
 </li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpaceE">bgfx::ColorSpace (C++ struct)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4EnumE">bgfx::ColorSpace::Enum (C++ enum)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum9Bt2100HlgE">bgfx::ColorSpace::Enum::Bt2100Hlg (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum8Bt2100PqE">bgfx::ColorSpace::Enum::Bt2100Pq (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum5CountE">bgfx::ColorSpace::Enum::Count (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum9DisplayP3E">bgfx::ColorSpace::Enum::DisplayP3 (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum5ScRgbE">bgfx::ColorSpace::Enum::ScRgb (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx10ColorSpace4Enum4SrgbE">bgfx::ColorSpace::Enum::Srgb (C++ enumerator)</a>
+</li>
       <li><a href="bgfx.html#_CPPv4N4bgfx24createDynamicIndexBufferE8uint32_t8uint16_t">bgfx::createDynamicIndexBuffer (C++ function)</a>, <a href="bgfx.html#_CPPv4N4bgfx24createDynamicIndexBufferEPK6Memory8uint16_t">[1]</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx25createDynamicVertexBufferE8uint32_tRK12VertexLayout8uint16_t">bgfx::createDynamicVertexBuffer (C++ function)</a>, <a href="bgfx.html#_CPPv4N4bgfx25createDynamicVertexBufferEPK6MemoryRK12VertexLayout8uint16_t">[1]</a>
@@ -377,11 +393,11 @@
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits11maxEncodersE">bgfx::Init::Limits::maxEncoders (C++ member)</a>
 </li>
-      <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits18maxTransientIbSizeE">bgfx::Init::Limits::maxTransientIbSize (C++ member)</a>
-</li>
-      <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits18maxTransientVbSizeE">bgfx::Init::Limits::maxTransientVbSize (C++ member)</a>
-</li>
       <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits17minResourceCbSizeE">bgfx::Init::Limits::minResourceCbSize (C++ member)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits18minTransientIbSizeE">bgfx::Init::Limits::minTransientIbSize (C++ member)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits18minTransientVbSizeE">bgfx::Init::Limits::minTransientVbSize (C++ member)</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx4Init6Limits20minUniformBufferSizeE">bgfx::Init::Limits::minUniformBufferSize (C++ member)</a>
 </li>
@@ -426,6 +442,8 @@
       <li><a href="bgfx.html#_CPPv4N4bgfx12InternalData4capsE">bgfx::InternalData::caps (C++ member)</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx12InternalData7contextE">bgfx::InternalData::context (C++ member)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx12InternalData5queueE">bgfx::InternalData::queue (C++ member)</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx18isFrameBufferValidE7uint8_tPK10Attachment">bgfx::isFrameBufferValid (C++ function)</a>
 </li>
@@ -661,7 +679,7 @@
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx5Stats16numVertexLayoutsE">bgfx::Stats::numVertexLayouts (C++ member)</a>
 </li>
-      <li><a href="bgfx.html#_CPPv4N4bgfx5Stats8numViewsE">bgfx::Stats::numViews (C++ member)</a>
+      <li><a href="bgfx.html#_CPPv4N4bgfx5Stats12numViewStatsE">bgfx::Stats::numViewStats (C++ member)</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx5Stats12rtMemoryUsedE">bgfx::Stats::rtMemoryUsed (C++ member)</a>
 </li>
@@ -686,6 +704,8 @@
       <li><a href="bgfx.html#_CPPv4N4bgfx6submitE6ViewId13ProgramHandle20IndirectBufferHandle8uint32_t17IndexBufferHandle8uint32_t8uint32_t8uint32_t7uint8_t">bgfx::submit (C++ function)</a>, <a href="bgfx.html#_CPPv4N4bgfx6submitE6ViewId13ProgramHandle20IndirectBufferHandle8uint32_t8uint32_t8uint32_t7uint8_t">[1]</a>, <a href="bgfx.html#_CPPv4N4bgfx6submitE6ViewId13ProgramHandle20OcclusionQueryHandle8uint32_t7uint8_t">[2]</a>, <a href="bgfx.html#_CPPv4N4bgfx6submitE6ViewId13ProgramHandle8uint32_t7uint8_t">[3]</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx9SwapChainE">bgfx::SwapChain (C++ struct)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx9SwapChain10colorSpaceE">bgfx::SwapChain::colorSpace (C++ member)</a>
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx9SwapChain5depthE">bgfx::SwapChain::depth (C++ member)</a>
 </li>
@@ -1185,7 +1205,21 @@
 </li>
       <li><a href="bgfx.html#_CPPv4N4bgfx9ViewStats4nameE">bgfx::ViewStats::name (C++ member)</a>
 </li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx9ViewStats4typeE">bgfx::ViewStats::type (C++ member)</a>
+</li>
       <li><a href="bgfx.html#_CPPv4N4bgfx9ViewStats4viewE">bgfx::ViewStats::view (C++ member)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsTypeE">bgfx::ViewStatsType (C++ struct)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsType4EnumE">bgfx::ViewStatsType::Enum (C++ enum)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsType4Enum4BlitE">bgfx::ViewStatsType::Enum::Blit (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsType4Enum7ComputeE">bgfx::ViewStatsType::Enum::Compute (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsType4Enum5CountE">bgfx::ViewStatsType::Enum::Count (C++ enumerator)</a>
+</li>
+      <li><a href="bgfx.html#_CPPv4N4bgfx13ViewStatsType4Enum4DrawE">bgfx::ViewStatsType::Enum::Draw (C++ enumerator)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_CAPS_BLEND_INDEPENDENT">BGFX_CAPS_BLEND_INDEPENDENT (C macro)</a>
 </li>
@@ -1247,6 +1281,8 @@
 </li>
       <li><a href="bgfx.html#c.BGFX_DEBUG_WIREFRAME">BGFX_DEBUG_WIREFRAME (C macro)</a>
 </li>
+      <li><a href="bgfx.html#c.BGFX_DIAGNOSTIC_DRAW_VALIDATION">BGFX_DIAGNOSTIC_DRAW_VALIDATION (C macro)</a>
+</li>
       <li><a href="bgfx.html#c.BGFX_DIAGNOSTIC_GPU_VALIDATION">BGFX_DIAGNOSTIC_GPU_VALIDATION (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_DIAGNOSTIC_NONE">BGFX_DIAGNOSTIC_NONE (C macro)</a>
@@ -1273,6 +1309,8 @@
 </li>
       <li><a href="bgfx.html#c.BGFX_PCI_ID_GOOGLE">BGFX_PCI_ID_GOOGLE (C macro)</a>
 </li>
+      <li><a href="bgfx.html#c.BGFX_PCI_ID_IMAGINATION">BGFX_PCI_ID_IMAGINATION (C macro)</a>
+</li>
       <li><a href="bgfx.html#c.BGFX_PCI_ID_INTEL">BGFX_PCI_ID_INTEL (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_PCI_ID_MICROSOFT">BGFX_PCI_ID_MICROSOFT (C macro)</a>
@@ -1280,6 +1318,8 @@
       <li><a href="bgfx.html#c.BGFX_PCI_ID_NONE">BGFX_PCI_ID_NONE (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_PCI_ID_NVIDIA">BGFX_PCI_ID_NVIDIA (C macro)</a>
+</li>
+      <li><a href="bgfx.html#c.BGFX_PCI_ID_QUALCOMM">BGFX_PCI_ID_QUALCOMM (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_PCI_ID_SOFTWARE_RASTERIZER">BGFX_PCI_ID_SOFTWARE_RASTERIZER (C macro)</a>
 </li>
@@ -1446,6 +1486,8 @@
       <li><a href="bgfx.html#c.BGFX_TEXTURE_READ_BACK">BGFX_TEXTURE_READ_BACK (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_TEXTURE_RT">BGFX_TEXTURE_RT (C macro)</a>
+</li>
+      <li><a href="bgfx.html#c.BGFX_TEXTURE_RT_TRANSIENT">BGFX_TEXTURE_RT_TRANSIENT (C macro)</a>
 </li>
       <li><a href="bgfx.html#c.BGFX_TEXTURE_RT_WRITE_ONLY">BGFX_TEXTURE_RT_WRITE_ONLY (C macro)</a>
 </li>
