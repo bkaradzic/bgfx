@@ -81,6 +81,15 @@
 		}                                                         \
 	BX_MACRO_BLOCK_END
 
+#define MTL_RELEASE_DEFERRED_MEMORY(_obj, _type)     \
+	BX_MACRO_BLOCK_BEGIN                             \
+		if (NULL != _obj)                            \
+		{                                            \
+			bgfx::mtl::deferredRelease(_obj, _type); \
+			_obj = NULL;                             \
+		}                                            \
+	BX_MACRO_BLOCK_END
+
 namespace bgfx { namespace mtl
 {
 	// Helper to access NS::Object's protected sendMessage for label retrieval
@@ -282,6 +291,8 @@ namespace bgfx { namespace mtl
 	}
 
 	void deferredRelease(NS::Object* _obj);
+	void deferredRelease(MTL::Resource* _resource, MemoryType::Enum _type);
+	void memoryTrack(MTL::Resource* _resource, MemoryType::Enum _type);
 
 	//helper functions
 	template<typename T>
@@ -317,7 +328,7 @@ namespace bgfx { namespace mtl
 
 		void destroy()
 		{
-			MTL_RELEASE_DEFERRED(m_ptr);
+			MTL_RELEASE_DEFERRED_MEMORY(m_ptr, MemoryType::Buffer);
 
 			if (NULL != m_dynamic)
 			{
@@ -542,6 +553,8 @@ namespace bgfx { namespace mtl
 
 	struct VideoDecoderMtl;
 
+	struct TransientTextureMtl;
+
 	struct TextureMtl
 	{
 		enum Enum
@@ -603,7 +616,13 @@ namespace bgfx { namespace mtl
 		MTL::Texture* getTextureImage(uint8_t _mip, uint16_t _firstLayer = 0, uint16_t _numLayers = UINT16_MAX);
 		MTL::Texture* getTextureView(uint16_t _firstLayer, uint16_t _numLayers, uint8_t _firstMip, uint8_t _numMips, bool _stencil = false, bool _alt = false, uint8_t _textureType = UINT8_MAX);
 
+		void transientInit(const MTL::TextureDescriptor* _desc, uint32_t _idx);
+		void transientCreate(MTL::Heap* _heap, uint64_t _offset, uint32_t _heapGeneration);
+		void transientRelease();
+
 		bool useAltFormat(uint32_t _flags, uint32_t _bit) const;
+		MTL::PixelFormat getPixelFormat() const;
+		MTL::PixelFormat getStencilPixelFormat() const;
 		MTL::PixelFormat getAttachmentPixelFormat(uint8_t _flags) const;
 
 		MTL::Texture* m_ptr;
@@ -622,6 +641,23 @@ namespace bgfx { namespace mtl
 		uint8_t m_requestedFormat;
 		uint8_t m_textureFormat;
 		uint8_t m_numMips;
+		TransientTextureMtl* m_transient = NULL;
+	};
+
+	struct TransientTextureMtl
+	{
+		static constexpr uint32_t kNumTextures = 3;
+		static constexpr uint32_t kMaxName     = 64;
+
+		MTL::TextureDescriptor* desc[kNumTextures];
+		uint64_t                offset[kNumTextures];
+		uint64_t                size;
+		uint64_t                alignment;
+		uint64_t                heapOffset;
+		uint32_t                heapGeneration;
+		MTL::PixelFormat        altFormat;
+		bool                    srgbMutable;
+		char                    name[kMaxName];
 	};
 
 	struct FrameBufferMtl;
@@ -638,6 +674,7 @@ namespace bgfx { namespace mtl
 			, m_backBufferStencil()
 			, m_colorFormat(TextureFormat::Count)
 			, m_borrowedDepth(false)
+			, m_backBufferMemory(0)
 			, m_colorSpace(ColorSpace::Count)
 			, m_transparent(false)
 		{
@@ -669,6 +706,7 @@ namespace bgfx { namespace mtl
 		void* m_nwh;
 		TextureFormat::Enum m_colorFormat;
 		bool m_borrowedDepth;
+		int64_t m_backBufferMemory;
 		ColorSpace::Enum m_colorSpace;
 		bool m_transparent;
 	};
@@ -724,7 +762,7 @@ namespace bgfx { namespace mtl
 		MTL::CommandBuffer* alloc();
 		void kick(bool _endFrame, bool _waitForFinish);
 		void finish(bool _finishAll);
-		void release(NS::Object* _ptr);
+		void release(NS::Object* _ptr, MemoryType::Enum _type = MemoryType::Count, int64_t _size = 0);
 
 		template<typename T>
 		void release(T* _ptr) { release( (NS::Object*)(const void*)_ptr ); }
@@ -742,8 +780,10 @@ namespace bgfx { namespace mtl
 		volatile uint32_t m_completedFrames;
 		struct Release
 		{
-			NS::Object* ptr;
-			uint32_t    frame;
+			NS::Object*      ptr;
+			uint32_t         frame;
+			int64_t          size;
+			MemoryType::Enum type;
 		};
 
 		using ReleaseArray = bx::ArrayT<Release>;

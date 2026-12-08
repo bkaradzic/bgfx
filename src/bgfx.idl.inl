@@ -512,6 +512,13 @@ BGFX_C_API bgfx_texture_handle_t bgfx_create_texture_2d_scaled(bgfx_backbuffer_r
 	return handle_ret.c;
 }
 
+BGFX_C_API bgfx_texture_handle_t bgfx_alloc_transient_texture_2d(uint16_t _width, uint16_t _height, bool _hasMips, uint16_t _numLayers, bgfx_texture_format_t _format, uint64_t _flags)
+{
+	union { bgfx_texture_handle_t c; bgfx::TextureHandle cpp; } handle_ret;
+	handle_ret.cpp = bgfx::allocTransientTexture2D(_width, _height, _hasMips, _numLayers, (bgfx::TextureFormat::Enum)_format, _flags);
+	return handle_ret.c;
+}
+
 BGFX_C_API bgfx_texture_handle_t bgfx_create_texture_3d(uint16_t _width, uint16_t _height, uint16_t _depth, bool _hasMips, bgfx_texture_format_t _format, uint64_t _flags, const bgfx_memory_t* _mem, uint64_t _external)
 {
 	union { bgfx_texture_handle_t c; bgfx::TextureHandle cpp; } handle_ret;
@@ -519,10 +526,24 @@ BGFX_C_API bgfx_texture_handle_t bgfx_create_texture_3d(uint16_t _width, uint16_
 	return handle_ret.c;
 }
 
+BGFX_C_API bgfx_texture_handle_t bgfx_alloc_transient_texture_3d(uint16_t _width, uint16_t _height, uint16_t _depth, bool _hasMips, bgfx_texture_format_t _format, uint64_t _flags)
+{
+	union { bgfx_texture_handle_t c; bgfx::TextureHandle cpp; } handle_ret;
+	handle_ret.cpp = bgfx::allocTransientTexture3D(_width, _height, _depth, _hasMips, (bgfx::TextureFormat::Enum)_format, _flags);
+	return handle_ret.c;
+}
+
 BGFX_C_API bgfx_texture_handle_t bgfx_create_texture_cube(uint16_t _size, bool _hasMips, uint16_t _numLayers, bgfx_texture_format_t _format, uint64_t _flags, const bgfx_memory_t* _mem, uint64_t _external)
 {
 	union { bgfx_texture_handle_t c; bgfx::TextureHandle cpp; } handle_ret;
 	handle_ret.cpp = bgfx::createTextureCube(_size, _hasMips, _numLayers, (bgfx::TextureFormat::Enum)_format, _flags, (const bgfx::Memory*)_mem, _external);
+	return handle_ret.c;
+}
+
+BGFX_C_API bgfx_texture_handle_t bgfx_alloc_transient_texture_cube(uint16_t _size, bool _hasMips, uint16_t _numLayers, bgfx_texture_format_t _format, uint64_t _flags)
+{
+	union { bgfx_texture_handle_t c; bgfx::TextureHandle cpp; } handle_ret;
+	handle_ret.cpp = bgfx::allocTransientTextureCube(_size, _hasMips, _numLayers, (bgfx::TextureFormat::Enum)_format, _flags);
 	return handle_ret.c;
 }
 
@@ -599,6 +620,20 @@ BGFX_C_API bgfx_frame_buffer_handle_t bgfx_create_frame_buffer_from_attachment(u
 {
 	union { bgfx_frame_buffer_handle_t c; bgfx::FrameBufferHandle cpp; } handle_ret;
 	handle_ret.cpp = bgfx::createFrameBuffer(_num, (const bgfx::Attachment*)_attachment, _destroyTexture);
+	return handle_ret.c;
+}
+
+BGFX_C_API bgfx_frame_buffer_handle_t bgfx_alloc_transient_frame_buffer_from_handles(uint8_t _num, const bgfx_texture_handle_t* _handles)
+{
+	union { bgfx_frame_buffer_handle_t c; bgfx::FrameBufferHandle cpp; } handle_ret;
+	handle_ret.cpp = bgfx::allocTransientFrameBuffer(_num, (const bgfx::TextureHandle*)_handles);
+	return handle_ret.c;
+}
+
+BGFX_C_API bgfx_frame_buffer_handle_t bgfx_alloc_transient_frame_buffer_from_attachment(uint8_t _num, const bgfx_attachment_t* _attachment)
+{
+	union { bgfx_frame_buffer_handle_t c; bgfx::FrameBufferHandle cpp; } handle_ret;
+	handle_ret.cpp = bgfx::allocTransientFrameBuffer(_num, (const bgfx::Attachment*)_attachment);
 	return handle_ret.c;
 }
 
@@ -1551,8 +1586,11 @@ BGFX_C_API bgfx_interface_vtbl_t* bgfx_get_interface(uint32_t _version)
 			bgfx_create_texture,
 			bgfx_create_texture_2d,
 			bgfx_create_texture_2d_scaled,
+			bgfx_alloc_transient_texture_2d,
 			bgfx_create_texture_3d,
+			bgfx_alloc_transient_texture_3d,
 			bgfx_create_texture_cube,
+			bgfx_alloc_transient_texture_cube,
 			bgfx_update_texture_2d,
 			bgfx_update_texture_3d,
 			bgfx_update_texture_cube,
@@ -1565,6 +1603,8 @@ BGFX_C_API bgfx_interface_vtbl_t* bgfx_get_interface(uint32_t _version)
 			bgfx_create_frame_buffer_scaled,
 			bgfx_create_frame_buffer_from_handles,
 			bgfx_create_frame_buffer_from_attachment,
+			bgfx_alloc_transient_frame_buffer_from_handles,
+			bgfx_alloc_transient_frame_buffer_from_attachment,
 			bgfx_create_frame_buffer_from_swap_chain,
 			bgfx_update_swap_chain,
 			bgfx_set_frame_buffer_name,

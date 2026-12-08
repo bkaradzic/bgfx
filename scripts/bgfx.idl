@@ -423,6 +423,7 @@ flag.Caps { bits = 64, base = 1, name = "Caps", section = "Available Caps" }
 	.RendererMultithreaded  --- Renderer is on separate thread.
 	.ShaderF16              --- 16-bit floats are supported in shaders.
 	.SwapChain              --- Multiple windows are supported.
+	.TextureAliasing        --- Transient textures whose uses don't overlap share memory.
 	.TextureCubeArray       --- Cubemap texture array is supported.
 	.TextureDirectAccess    --- CPU direct access to GPU texture memory.
 	.TextureExternal        --- External texture is supported.
@@ -850,6 +851,17 @@ enum.ViewStatsType { comment = "View stats types:", section = "Statistics" }
 	.Draw    --- Draw calls submitted to the view.
 	()
 
+--- GPU memory types (`Stats::memoryUsed`):
+enum.MemoryType { comment = "GPU memory types:", section = "Statistics" }
+	.Texture       --- Textures, not render targets.
+	.RenderTarget  --- Render target and depth stencil textures, their samples and resolved copies.
+	.Buffer        --- Vertex, index, dynamic, compute, indirect and transient buffers.
+	.UniformBuffer --- Uniform (constant) buffers.
+	.Staging       --- Upload and read back memory.
+	.SwapChain     --- Swap chains' back buffers.
+	.Internal      --- Descriptor heaps, query heaps, scratch, allocators' free and cached memory, and other renderer internals.
+	()
+
 --- Shading Rate.
 enum.ShadingRate { underscore, comment = "Shading rate:", section = "Views" }
 	.Rate1x1 --- 1x1
@@ -1049,6 +1061,12 @@ struct.Limits { ctor, namespace = "Init" }
 	.minUniformBufferSize "uint32_t"  --- Mimimum uniform buffer size.
 	.minUniformCacheSize  "uint32_t"  --- Minimum view and frame uniform cache size. This is a reservation,
 	                                  --- the cache grows on demand.
+	.numTransientKeepFrames "uint32_t" --- Number of frames a transient texture or frame buffer
+	                                  --- (`bgfx::allocTransientTexture2D`, `bgfx::allocTransientFrameBuffer`)
+	                                  --- no frame allocates is kept, to be allocated again, before it's
+	                                  --- destroyed. Set to 0 to keep them for the lifetime of the context.
+	                                  --- Other values under `BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES` (16) are
+	                                  --- raised to it.
 
 --- Initialization parameters used by `bgfx::init`.
 struct.Init { ctor, section = "Initialization and Shutdown" }
@@ -1393,6 +1411,19 @@ struct.Stats { section = "Statistics" }
 
 	.numEncoders             "uint8_t"       --- Number of encoders used during frame.
 	.encoderStats            "EncoderStats*" --- Array of encoder stats.
+
+	.transientTextureMemoryUsed    "int64_t" --- The frame's transient textures' memory
+	                                         --- (`bgfx::allocTransientTexture2D`, 3D, Cube), each its own:
+	                                         --- the renderer's sizes where it aliases them
+	                                         --- (`BGFX_CAPS_TEXTURE_ALIASING`), else an estimate.
+	.transientTextureMemoryAliased "int64_t" --- The frame's transient textures' memory placed by their
+	                                         --- lifetimes (their first use to their last, in the views'
+	                                         --- order), sharing it where they don't overlap: the memory
+	                                         --- the renderer needed where it aliases them, else an estimate.
+
+	.memoryUsed "int64_t[MemoryType::Count]" --- GPU memory allocated, by type (`bgfx::MemoryType`): what the
+	                                         --- renderer allocated where it reports it, else an estimate
+	                                         --- (textures and render targets) or -INT64_MAX (not reported).
 
 --- Vertex layout.
 struct.VertexLayout { ctor, section = "Vertex Buffers" }
@@ -2187,6 +2218,20 @@ func.createTexture2D { cname = "create_texture_2d_scaled", section = "Textures" 
 	                                           --- - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic
 	                                           ---   sampling.
 
+--- Allocate transient 2D texture. It's valid until `bgfx::frame` is called, and freed by
+--- bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+--- of it (clear, blit, compute write).
+func.allocTransientTexture2D { section = "Textures" }
+	"TextureHandle"                  --- Texture handle, or invalid handle when no texture handle is available.
+	.width     "uint16_t"            --- Width.
+	.height    "uint16_t"            --- Height.
+	.hasMips   "bool"                --- Indicates that texture contains full mip-map chain.
+	.numLayers "uint16_t"            --- Number of layers in texture array.
+	.format    "TextureFormat::Enum" --- Texture format. See: `TextureFormat::Enum`.
+	.flags     "uint64_t"            --- Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`)
+	                                 --- flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST`
+	                                 --- is required, `BGFX_TEXTURE_READ_BACK` is not allowed.
+
 --- Create 3D texture.
 func.createTexture3D { section = "Textures" }
 	"TextureHandle"                            --- Texture handle.
@@ -2209,6 +2254,20 @@ func.createTexture3D { section = "Textures" }
 	.external  "uint64_t"                      --- Native API pointer to texture.
 	{ default = 0 }
 
+--- Allocate transient 3D texture. It's valid until `bgfx::frame` is called, and freed by
+--- bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+--- of it (clear, blit, compute write).
+func.allocTransientTexture3D { section = "Textures" }
+	"TextureHandle"                  --- Texture handle, or invalid handle when no texture handle is available.
+	.width     "uint16_t"            --- Width.
+	.height    "uint16_t"            --- Height.
+	.depth     "uint16_t"            --- Depth.
+	.hasMips   "bool"                --- Indicates that texture contains full mip-map chain.
+	.format    "TextureFormat::Enum" --- Texture format. See: `TextureFormat::Enum`.
+	.flags     "uint64_t"            --- Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`)
+	                                 --- flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST`
+	                                 --- is required, `BGFX_TEXTURE_READ_BACK` is not allowed.
+
 --- Create Cube texture.
 func.createTextureCube { section = "Textures" }
 	"TextureHandle"                            --- Texture handle.
@@ -2228,6 +2287,19 @@ func.createTextureCube { section = "Textures" }
 	 { default = NULL }                        --- `_mem` is NULL content of the texture is uninitialized. When `_numLayers` is more than
 	.external  "uint64_t"                      --- Native API pointer to texture.
 	{ default = 0 }
+
+--- Allocate transient cube texture. It's valid until `bgfx::frame` is called, and freed by
+--- bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+--- of it (clear, blit, compute write).
+func.allocTransientTextureCube { section = "Textures" }
+	"TextureHandle"                  --- Texture handle, or invalid handle when no texture handle is available.
+	.size      "uint16_t"            --- Cube side size.
+	.hasMips   "bool"                --- Indicates that texture contains full mip-map chain.
+	.numLayers "uint16_t"            --- Number of layers in texture array.
+	.format    "TextureFormat::Enum" --- Texture format. See: `TextureFormat::Enum`.
+	.flags     "uint64_t"            --- Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`)
+	                                 --- flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST`
+	                                 --- is required, `BGFX_TEXTURE_READ_BACK` is not allowed.
 
 --- Update 2D texture.
 ---
@@ -2405,6 +2477,24 @@ func.createFrameBuffer { cname = "create_frame_buffer_from_attachment", section 
 	.attachment     "const Attachment*" --- Attachment texture info. See: `bgfx::Attachment`.
 	.destroyTexture "bool"              --- If true, textures will be destroyed when
 	 { default = false }                --- frame buffer is destroyed.
+
+--- Allocate transient MRT frame buffer from texture handles (simple). It's valid until
+--- `bgfx::frame` is called, and freed by bgfx (never destroyed). Attachments can be
+--- transient textures (`bgfx::allocTransientTexture2D`) allocated this frame, or textures;
+--- textures are never destroyed with it.
+func.allocTransientFrameBuffer { cname = "alloc_transient_frame_buffer_from_handles", section = "Frame Buffers" }
+	"FrameBufferHandle"             --- Frame buffer handle, or invalid handle when no frame buffer handle is available.
+	.num     "uint8_t"              --- Number of texture handles.
+	.handles "const TextureHandle*" --- Texture attachments.
+
+--- Allocate transient MRT frame buffer from texture handles with specific layer and mip
+--- level. It's valid until `bgfx::frame` is called, and freed by bgfx (never destroyed).
+--- Attachments can be transient textures (`bgfx::allocTransientTexture2D`) allocated this
+--- frame, or textures; textures are never destroyed with it.
+func.allocTransientFrameBuffer { cname = "alloc_transient_frame_buffer_from_attachment", section = "Frame Buffers" }
+	"FrameBufferHandle"             --- Frame buffer handle, or invalid handle when no frame buffer handle is available.
+	.num        "uint8_t"           --- Number of attachments.
+	.attachment "const Attachment*" --- Attachment texture info. See: `bgfx::Attachment`.
 
 --- Create a frame buffer for a window, from a full swap chain description.
 ---

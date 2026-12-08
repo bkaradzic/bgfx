@@ -528,6 +528,25 @@ namespace bgfx { namespace d3d12
 
 	struct VideoDecoderD3D12;
 
+	struct TransientTextureD3D12
+	{
+		static constexpr uint32_t kMaxName = 64;
+
+		D3D12_RESOURCE_DESC   desc;
+		D3D12_RESOURCE_DESC   resolveDesc;
+		D3D12_CLEAR_VALUE     clearValue;
+		D3D12_RESOURCE_STATES state;
+		uint64_t              size;
+		uint64_t              alignment;
+		uint64_t              resolveOffset;
+		uint64_t              offset;
+		uint32_t              heapGeneration;
+		uint16_t              last;
+		bool                  hasClearValue;
+		bool                  hasResolve;
+		char                  name[kMaxName];
+	};
+
 	struct TextureD3D12
 	{
 		enum Enum
@@ -546,6 +565,7 @@ namespace bgfx { namespace d3d12
 			, m_subStates(NULL)
 			, m_numMips(0)
 			, m_videoDecoder(NULL)
+			, m_transient(NULL)
 		{
 			bx::memSet(&m_srvd, 0, sizeof(m_srvd) );
 			bx::memSet(&m_uavd, 0, sizeof(m_uavd) );
@@ -559,6 +579,10 @@ namespace bgfx { namespace d3d12
 		void update(ID3D12GraphicsCommandList* _commandList, uint8_t _side, uint8_t _mip, const Rect& _rect, uint16_t _z, uint16_t _depth, uint16_t _pitch, const Memory* _mem);
 		void resolve(ID3D12GraphicsCommandList* _commandList, uint8_t _resolve, uint32_t _layer, uint32_t _numLayers, uint32_t _mip, const Rect& _rect);
 		D3D12_RESOURCE_STATES setState(ID3D12GraphicsCommandList* _commandList, D3D12_RESOURCE_STATES _state);
+
+		void transientInit(const D3D12_RESOURCE_DESC& _desc, const D3D12_CLEAR_VALUE* _clearValue, D3D12_RESOURCE_STATES _state, bool _resolve, bool _depth);
+		void transientCreate(ID3D12Heap* _heap, uint64_t _offset, uint32_t _heapGeneration);
+		void transientRelease();
 
 		void setState(ID3D12GraphicsCommandList* _commandList, D3D12_RESOURCE_STATES _state, uint16_t _firstMip, uint16_t _numMips, uint16_t _firstSlice, uint16_t _numSlices);
 		void setPlaneStates(ID3D12GraphicsCommandList* _commandList, D3D12_RESOURCE_STATES _depthState, D3D12_RESOURCE_STATES _stencilState);
@@ -594,6 +618,7 @@ namespace bgfx { namespace d3d12
 		uint8_t m_textureFormat;
 		uint8_t m_numMips;
 		VideoDecoderD3D12* m_videoDecoder;
+		TransientTextureD3D12* m_transient;
 	};
 
 	constexpr uint16_t kMainFrameBufferIdx = BGFX_CONFIG_MAX_FRAME_BUFFERS;

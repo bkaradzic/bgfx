@@ -100,6 +100,84 @@ static bool bar(const char* _name, float _width, float _maxWidth, float _height,
 
 static constexpr ImVec4 kResourceColor(0.5f, 0.5f, 0.5f, 1.0f);
 
+static constexpr float  kMemoryTight    = 0.75f;
+static constexpr float  kMemoryCritical = 0.9f;
+static constexpr ImVec4 kMemoryOkColor(0.0f, 0.5f, 0.15f, 1.0f);
+static constexpr ImVec4 kMemoryTightColor(0.75f, 0.6f, 0.0f, 1.0f);
+static constexpr ImVec4 kMemoryCriticalColor(0.8f, 0.1f, 0.1f, 1.0f);
+
+static constexpr ImVec4 kMemoryTypeColor[] =
+{
+	ImVec4(0.26f, 0.59f, 0.98f, 1.0f),
+	ImVec4(0.90f, 0.45f, 0.10f, 1.0f),
+	ImVec4(0.30f, 0.75f, 0.35f, 1.0f),
+	ImVec4(0.80f, 0.35f, 0.75f, 1.0f),
+	ImVec4(0.95f, 0.80f, 0.20f, 1.0f),
+	ImVec4(0.35f, 0.80f, 0.85f, 1.0f),
+	ImVec4(0.60f, 0.60f, 0.60f, 1.0f),
+};
+static_assert(BX_COUNTOF(kMemoryTypeColor) == bgfx::MemoryType::Count);
+
+static void stackedBar(const char* _id, const int64_t* _values, const ImVec4* _colors, const char* const* _names, uint32_t _num, bool _bytes)
+{
+	int64_t total = 0;
+
+	for (uint32_t ii = 0; ii < _num; ++ii)
+	{
+		total += bx::max<int64_t>(_values[ii], 0);
+	}
+
+	const ImVec2 pos    = ImGui::GetCursorScreenPos();
+	const float  width  = ImGui::GetContentRegionAvail().x;
+	const float  height = ImGui::GetFrameHeight();
+
+	ImGui::InvisibleButton(_id, ImVec2(width, height) );
+
+	if (0 >= total)
+	{
+		return;
+	}
+
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	const bool  hovered  = ImGui::IsItemHovered();
+	const float mouseX   = ImGui::GetIO().MousePos.x;
+	float x = pos.x;
+
+	for (uint32_t ii = 0; ii < _num; ++ii)
+	{
+		const int64_t value = _values[ii];
+
+		if (0 >= value)
+		{
+			continue;
+		}
+
+		const float share   = float(double(value)/double(total) );
+		const float segment = width*share;
+		drawList->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + segment, pos.y + height), ImGui::GetColorU32(_colors[ii]) );
+
+		if (hovered
+		&&  mouseX >= x
+		&&  mouseX <  x + segment)
+		{
+			char tmp[64];
+
+			if (_bytes)
+			{
+				bx::prettify(tmp, BX_COUNTOF(tmp), value);
+			}
+			else
+			{
+				bx::toString(tmp, BX_COUNTOF(tmp), value);
+			}
+
+			ImGui::SetTooltip("%s: %s (%.1f%%)", _names[ii], tmp, double(share)*100.0);
+		}
+
+		x += segment;
+	}
+}
+
 static void resourceBar(const char* _name, const char* _tooltip, uint32_t _num, uint32_t _max, float _maxWidth, float _height)
 {
 	ImGui::PushID(_name);
@@ -499,6 +577,83 @@ void showExampleDialog(entry::AppI* _app, const char* _errorText)
 				resourceBar("  U", "Uniforms",               stats->numUniforms,             caps->limits.maxUniforms,             maxWidth, itemHeight);
 				resourceBar(" VB", "Vertex buffers",         stats->numVertexBuffers,        caps->limits.maxVertexBuffers,        maxWidth, itemHeight);
 				resourceBar(" VL", "Vertex layouts",         stats->numVertexLayouts,        caps->limits.maxVertexLayouts,        maxWidth, itemHeight);
+				ImGui::PopFont();
+			}
+
+			if (ImGui::CollapsingHeader(ICON_FA_MICROCHIP " GPU Memory") )
+			{
+				static const char* s_memoryTypeName[] =
+				{
+					"Texture",
+					"Render target",
+					"Buffer",
+					"Uniform buffer",
+					"Staging",
+					"Swap chain",
+					"Internal",
+				};
+				static_assert(BX_COUNTOF(s_memoryTypeName) == bgfx::MemoryType::Count);
+
+				ImGui::PushFont(ImGui::Font::Mono);
+
+				char tmp[64];
+				int64_t total = 0;
+
+				for (uint32_t ii = 0; ii < bgfx::MemoryType::Count; ++ii)
+				{
+					const int64_t used = stats->memoryUsed[ii];
+
+					if (-INT64_MAX == used)
+					{
+						ImGui::Text("%-15s %10s", s_memoryTypeName[ii], "-");
+						continue;
+					}
+
+					total += used;
+					bx::prettify(tmp, BX_COUNTOF(tmp), used);
+					ImGui::TextColored(kMemoryTypeColor[ii], "%-15s", s_memoryTypeName[ii]);
+					ImGui::SameLine(0.0f, 0.0f);
+					ImGui::Text(" %10s", tmp);
+				}
+
+				bx::prettify(tmp, BX_COUNTOF(tmp), total);
+				ImGui::Text("%-15s %10s", "Total", tmp);
+
+				stackedBar("##memory_types", stats->memoryUsed, kMemoryTypeColor, s_memoryTypeName, bgfx::MemoryType::Count, true);
+
+				if (-INT64_MAX != stats->gpuMemoryUsed
+				&&  0 < stats->gpuMemoryMax)
+				{
+					ImGui::Separator();
+
+					bx::prettify(tmp, BX_COUNTOF(tmp), stats->gpuMemoryUsed);
+					ImGui::Text("%-15s %10s", "GPU used", tmp);
+
+					bx::prettify(tmp, BX_COUNTOF(tmp), stats->gpuMemoryMax);
+					ImGui::Text("%-15s %10s", "GPU budget", tmp);
+
+					const float fraction = float(double(stats->gpuMemoryUsed)/double(stats->gpuMemoryMax) );
+					const ImVec4& color = fraction > kMemoryCritical ? kMemoryCriticalColor
+						: fraction > kMemoryTight ? kMemoryTightColor
+						: kMemoryOkColor
+						;
+
+					char overlay[32];
+					bx::snprintf(overlay, BX_COUNTOF(overlay), "%.0f%%", double(fraction)*100.0);
+
+					ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color);
+					ImGui::ProgressBar(bx::min(fraction, 1.0f), ImVec2(-1.0f, 0.0f), overlay);
+					ImGui::PopStyleColor();
+				}
+
+				ImGui::Separator();
+
+				bx::prettify(tmp, BX_COUNTOF(tmp), stats->transientTextureMemoryUsed);
+				ImGui::Text("%-15s %10s", "Transient", tmp);
+
+				bx::prettify(tmp, BX_COUNTOF(tmp), stats->transientTextureMemoryAliased);
+				ImGui::Text("%-15s %10s", "  aliased", tmp);
+
 				ImGui::PopFont();
 			}
 

@@ -158,6 +158,7 @@ namespace bgfx
 
 #include <bx/allocators.h>
 #include <bx/array.h>
+#include <bx/bitarray.h>
 #include <bx/hashmap.h>
 #include <bx/stringpool.h>
 
@@ -189,6 +190,7 @@ namespace bgfx
 #define BGFX_SAMPLER_INTERNAL_SHARED           UINT32_C(0x20000000)
 
 #define BGFX_TEXTURE_INTERNAL_VIDEO_DECODE_DST UINT64_C(0x1000000000000000)
+#define BGFX_TEXTURE_INTERNAL_TRANSIENT        UINT64_C(0x2000000000000000)
 
 #define BGFX_RESET_INTERNAL_FORCE              UINT32_C(0x80000000)
 
@@ -3164,21 +3166,23 @@ namespace bgfx
 			, uint64_t _flags
 			)
 		{
-			m_ptr         = _ptrPending ? (void*)UINTPTR_MAX : NULL;
-			m_storageSize = _storageSize;
-			m_refCount    = 1;
-			m_bbRatio     = uint8_t(_ratio);
-			m_width       = _width;
-			m_height      = _height;
-			m_depth       = _depth;
-			m_format      = uint8_t(_format);
-			m_numSamples  = 1 << bx::satSub<uint32_t>(uint32_t( (_flags & BGFX_TEXTURE_RT_MSAA_MASK) >> BGFX_TEXTURE_RT_MSAA_SHIFT), 1u);
-			m_numMips     = _numMips;
-			m_numLayers   = _numLayers;
-			m_owned       = false;
-			m_immutable   = _immutable;
-			m_cubeMap     = _cubeMap;
-			m_flags       = _flags;
+			m_ptr            = _ptrPending ? (void*)UINTPTR_MAX : NULL;
+			m_storageSize    = _storageSize;
+			m_refCount       = 1;
+			m_bbRatio        = uint8_t(_ratio);
+			m_width          = _width;
+			m_height         = _height;
+			m_depth          = _depth;
+			m_format         = uint8_t(_format);
+			m_numSamples     = 1 << bx::satSub<uint32_t>(uint32_t( (_flags & BGFX_TEXTURE_RT_MSAA_MASK) >> BGFX_TEXTURE_RT_MSAA_SHIFT), 1u);
+			m_numMips        = _numMips;
+			m_numLayers      = _numLayers;
+			m_owned          = false;
+			m_immutable      = _immutable;
+			m_cubeMap        = _cubeMap;
+			m_flags          = _flags;
+			m_transientFrame = 0;
+			m_transient      = false;
 		}
 
 		bool isRt() const
@@ -3232,6 +3236,8 @@ namespace bgfx
 		bool     m_owned;
 		bool     m_immutable;
 		bool     m_cubeMap;
+		uint32_t m_transientFrame;
+		bool     m_transient;
 	};
 
 	struct FrameBufferRef
@@ -3248,7 +3254,9 @@ namespace bgfx
 
 		SwapChain m_swapChain;
 
-		bool m_window;
+		uint32_t m_transientFrame;
+		bool     m_transient;
+		bool     m_window;
 	};
 
 	struct DepthControl
@@ -4304,6 +4312,13 @@ namespace bgfx
 		uint32_t m_observe = 0;
 	};
 
+	struct TransientLifetime
+	{
+		uint16_t handle;
+		uint16_t first;
+		uint16_t last;
+	};
+
 	BX_ALIGN_DECL_CACHE_LINE(struct) Frame
 	{
 		Frame()
@@ -4672,6 +4687,7 @@ namespace bgfx
 
 		ViewId m_viewRemap[BGFX_CONFIG_MAX_VIEWS];
 		ViewId m_viewOrder[BGFX_CONFIG_MAX_VIEWS+1]; //!< Inverse of m_viewRemap.
+		bx::ArrayT<TransientLifetime> m_transientLifetimes{g_allocatorHandle};
 		float m_colorPalette[BGFX_CONFIG_MAX_COLOR_PALETTE][4];
 		FrameArenaT<View, kViewBlock> m_view;
 
@@ -4787,6 +4803,8 @@ namespace bgfx
 			// as it reads those bytes too. To make this deterministic, we will
 			// clear all bytes (inclusively the padding) before we start.
 			bx::memSet(&m_bind, 0, sizeof(m_bind) );
+			bx::memSet(m_transientLastView, 0xff, sizeof(m_transientLastView) );
+			m_transientTextures = NULL;
 
 			m_key.reset();
 			m_discard = false;
@@ -4795,8 +4813,9 @@ namespace bgfx
 			m_draw.clear(BGFX_DISCARD_ALL);
 			m_compute.clear(BGFX_DISCARD_ALL);
 			m_bind.clear(BGFX_DISCARD_ALL);
-			m_bindMask     = 0;
-			m_bindOccupied = 0;
+			m_bindMask      = 0;
+			m_bindOccupied  = 0;
+			m_bindTransient = 0;
 
 			m_matrixBlockFirst = 0;
 			m_matrixBlockNum   = 0;
@@ -4827,6 +4846,30 @@ namespace bgfx
 			m_matrixBlockNum   = 0;
 
 			bx::memSet(m_viewUsed, 0, sizeof(m_viewUsed) );
+
+			for (uint32_t ii = 0, num = m_transientUses.getCount(); ii < num; ++ii)
+			{
+				m_transientLastView[m_transientUses[ii].handle] = UINT16_MAX;
+			}
+
+			m_transientUses.clear();
+		}
+
+		void transientUse(uint16_t _handle, ViewId _id)
+		{
+			if (_id != m_transientLastView[_handle])
+			{
+				m_transientLastView[_handle] = _id;
+				m_transientUses.add({ .handle = _handle, .view = _id });
+			}
+		}
+
+		void transientUse(ViewId _id)
+		{
+			for (uint32_t mask = m_bindTransient; 0 != mask; mask &= mask - 1)
+			{
+				transientUse(m_bind.m_bind[bx::countTrailingZeros(mask)].m_idx, _id);
+			}
 		}
 
 		BX_FORCE_INLINE void markViewUsed(ViewId _id, ViewStatsType::Enum _type)
@@ -4901,8 +4944,9 @@ namespace bgfx
 
 			if (0 != (_flags & BGFX_DISCARD_BINDINGS) )
 			{
-				m_bindMask     = 0;
-				m_bindOccupied = 0;
+				m_bindMask      = 0;
+				m_bindOccupied  = 0;
+				m_bindTransient = 0;
 
 				if (UINT32_MAX == m_bindEmptyIdx)
 				{
@@ -5257,6 +5301,16 @@ namespace bgfx
 					? m_bindOccupied |  bit
 					: m_bindOccupied & ~bit
 					;
+
+				const bool transient = true
+					&& _bind.isOccupied()
+					&& (Binding::Texture == _bind.m_type || Binding::Image == _bind.m_type)
+					&& m_transientTextures->get(_bind.m_idx)
+					;
+				m_bindTransient = transient
+					? m_bindTransient |  bit
+					: m_bindTransient & ~bit
+					;
 			}
 		}
 
@@ -5423,6 +5477,7 @@ namespace bgfx
 		uint32_t    m_bindEmptyIdx;
 		uint32_t    m_bindMask;
 		uint32_t    m_bindOccupied;
+		uint32_t    m_bindTransient;
 		uint32_t    m_matrixBlockFirst;
 		uint16_t    m_matrixBlockNum;
 		bool        m_bindDirty;
@@ -5431,6 +5486,16 @@ namespace bgfx
 		int64_t m_cpuTimeEnd;
 
 		uint64_t m_viewUsed[ViewStatsType::Count][kViewUsedWords];
+
+		struct TransientUse
+		{
+			uint16_t handle;
+			ViewId   view;
+		};
+
+		const bx::BitArrayViewBase* m_transientTextures;
+		bx::ArrayT<TransientUse>    m_transientUses{g_allocatorHandle};
+		ViewId                      m_transientLastView[BGFX_CONFIG_MAX_TEXTURES];
 	};
 
 	struct VertexLayoutRef
@@ -8048,7 +8113,7 @@ namespace bgfx
 
 			if (ref.isRt() )
 			{
-				m_rtMemoryUsed += int64_t(ref.m_storageSize);
+				m_rtMemoryUsed += int64_t(ref.m_storageSize)*ref.m_numSamples;
 			}
 			else
 			{
@@ -8295,7 +8360,7 @@ namespace bgfx
 
 				if (ref.isRt() )
 				{
-					m_rtMemoryUsed -= int64_t(ref.m_storageSize);
+					m_rtMemoryUsed -= int64_t(ref.m_storageSize)*ref.m_numSamples;
 				}
 				else
 				{
@@ -8478,7 +8543,9 @@ namespace bgfx
 					fbr.m_height = bx::max<uint16_t>(firstTexture.m_height >> _attachment[0].mip, 1);
 				}
 
-				fbr.m_window = false;
+				fbr.m_window         = false;
+				fbr.m_transient      = false;
+				fbr.m_transientFrame = 0;
 				bx::memSet(fbr.un.m_th, 0xff, sizeof(fbr.un.m_th) );
 
 				for (uint32_t ii = 0; ii < _num; ++ii)
@@ -8659,10 +8726,12 @@ namespace bgfx
 				fbr.m_swapChain   = _desc;
 				fbr.m_swapChain.flags = checkSwapChainFlags(_desc.flags & kSwapChainFlagMask);
 				fbr.m_swapChain.colorSpace = checkSwapChainColorSpace(_desc.colorSpace);
-				fbr.m_width       = uint16_t(bx::max<uint32_t>(_desc.width,  1) );
-				fbr.m_height      = uint16_t(bx::max<uint32_t>(_desc.height, 1) );
-				fbr.m_window      = true;
-				fbr.un.m_nwh      = _desc.nwh;
+				fbr.m_width          = uint16_t(bx::max<uint32_t>(_desc.width,  1) );
+				fbr.m_height         = uint16_t(bx::max<uint32_t>(_desc.height, 1) );
+				fbr.m_window         = true;
+				fbr.m_transient      = false;
+				fbr.m_transientFrame = 0;
+				fbr.un.m_nwh         = _desc.nwh;
 
 				CommandBuffer& cmdbuf = getCommandBuffer(CommandBuffer::CreateFrameBuffer);
 				cmdbuf.write(handle);
@@ -8753,6 +8822,177 @@ namespace bgfx
 						textureDecRef(th);
 					}
 				}
+			}
+		}
+
+		BGFX_API_FUNC(TextureHandle allocTransientTexture(uint16_t _width, uint16_t _height, uint16_t _depth, bool _cubeMap, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags) )
+		{
+			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+
+			BX_ASSERT(0 == (_flags & BGFX_TEXTURE_READ_BACK)
+				, "Transient texture can't be created with BGFX_TEXTURE_READ_BACK."
+				);
+			BX_ASSERT(0 != (_flags & (BGFX_TEXTURE_RT_MASK | BGFX_TEXTURE_COMPUTE_WRITE | BGFX_TEXTURE_BLIT_DST) )
+				, "Transient texture must be written to: BGFX_TEXTURE_RT*, BGFX_TEXTURE_COMPUTE_WRITE or BGFX_TEXTURE_BLIT_DST."
+				);
+
+			const uint32_t frameNum = m_submit->m_frameNum;
+
+			for (uint32_t ii = 0, num = m_transientTextures.getCount(); ii < num; ++ii)
+			{
+				TransientTexture& tt = m_transientTextures[ii];
+
+				if (frameNum   != tt.frameNum
+				&&  _width     == tt.width
+				&&  _height    == tt.height
+				&&  _depth     == tt.depth
+				&&  _cubeMap   == tt.cubeMap
+				&&  _hasMips   == tt.hasMips
+				&&  _numLayers == tt.numLayers
+				&&  _format    == tt.format
+				&&  _flags     == tt.flags)
+				{
+					tt.frameNum = frameNum;
+					m_textureRef[tt.handle.idx].m_transientFrame = frameNum;
+					return tt.handle;
+				}
+			}
+
+			const uint64_t flags = _flags | BGFX_TEXTURE_INTERNAL_TRANSIENT;
+
+			const TextureHandle handle = _cubeMap
+				? bgfx::createTextureCube(_width, _hasMips, _numLayers, _format, flags)
+				: 0 < _depth
+				? bgfx::createTexture3D(_width, _height, _depth, _hasMips, _format, flags)
+				: bgfx::createTexture2D(_width, _height, _hasMips, _numLayers, _format, flags)
+				;
+
+			if (isValid(handle) )
+			{
+				TextureRef& ref = m_textureRef[handle.idx];
+				ref.m_transient      = true;
+				ref.m_transientFrame = frameNum;
+				m_transientTextureBits.set(handle.idx, true);
+
+				m_transientTextures.add(
+					{
+						.handle    = handle,
+						.frameNum  = frameNum,
+						.width     = _width,
+						.height    = _height,
+						.depth     = _depth,
+						.numLayers = _numLayers,
+						.format    = _format,
+						.flags     = _flags,
+						.cubeMap   = _cubeMap,
+						.hasMips   = _hasMips,
+					});
+			}
+
+			return handle;
+		}
+
+		static bool isAttachmentEqual(const Attachment& _a, const Attachment& _b)
+		{
+			return true
+				&& _a.access     == _b.access
+				&& _a.handle.idx == _b.handle.idx
+				&& _a.mip        == _b.mip
+				&& _a.layer      == _b.layer
+				&& _a.numLayers  == _b.numLayers
+				&& _a.flags      == _b.flags
+				;
+		}
+
+		BGFX_API_FUNC(FrameBufferHandle allocTransientFrameBuffer(uint8_t _num, const Attachment* _attachment) )
+		{
+			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+
+			const uint32_t frameNum = m_submit->m_frameNum;
+
+			for (uint8_t ii = 0; ii < _num; ++ii)
+			{
+				const TextureRef& ref = m_textureRef[_attachment[ii].handle.idx];
+				BX_ASSERT(!ref.m_transient || frameNum == ref.m_transientFrame
+					, "Transient texture %d attached past the frame it was allocated in."
+					, _attachment[ii].handle.idx
+					);
+				BX_UNUSED(ref);
+			}
+
+			for (uint32_t ii = 0, num = m_transientFrameBuffers.getCount(); ii < num; ++ii)
+			{
+				TransientFrameBuffer& tfb = m_transientFrameBuffers[ii];
+				bool equal = _num == tfb.num;
+
+				for (uint8_t jj = 0; jj < _num && equal; ++jj)
+				{
+					equal = isAttachmentEqual(_attachment[jj], tfb.attachment[jj]);
+				}
+
+				if (equal)
+				{
+					tfb.frameNum = frameNum;
+					m_frameBufferRef[tfb.handle.idx].m_transientFrame = frameNum;
+					return tfb.handle;
+				}
+			}
+
+			const FrameBufferHandle handle = createFrameBuffer(_num, _attachment, false);
+
+			if (isValid(handle) )
+			{
+				FrameBufferRef& fbr = m_frameBufferRef[handle.idx];
+				fbr.m_transient      = true;
+				fbr.m_transientFrame = frameNum;
+
+				TransientFrameBuffer tfb;
+				tfb.handle   = handle;
+				tfb.frameNum = frameNum;
+				tfb.num      = _num;
+				bx::memCopy(tfb.attachment, _attachment, sizeof(Attachment)*_num);
+				m_transientFrameBuffers.add(tfb);
+			}
+
+			return handle;
+		}
+
+		void transientEvict(bool _all)
+		{
+			const uint32_t frameNum   = m_submit->m_frameNum;
+			const uint32_t keepFrames = m_init.limits.numTransientKeepFrames;
+
+			for (uint32_t ii = 0, num = m_transientFrameBuffers.getCount(); ii < num;)
+			{
+				const TransientFrameBuffer& tfb = m_transientFrameBuffers[ii];
+
+				if (_all
+				|| (0 != keepFrames && frameNum - tfb.frameNum > keepFrames) )
+				{
+					destroyFrameBuffer(tfb.handle);
+					m_transientFrameBuffers.remove(ii, bx::kOrdered);
+					--num;
+					continue;
+				}
+
+				++ii;
+			}
+
+			for (uint32_t ii = 0, num = m_transientTextures.getCount(); ii < num;)
+			{
+				const TransientTexture& tt = m_transientTextures[ii];
+
+				if (_all
+				|| (0 != keepFrames && frameNum - tt.frameNum > keepFrames) )
+				{
+					m_transientTextureBits.set(tt.handle.idx, false);
+					destroyTexture(tt.handle);
+					m_transientTextures.remove(ii, bx::kOrdered);
+					--num;
+					continue;
+				}
+
+				++ii;
 			}
 		}
 
@@ -9042,6 +9282,10 @@ namespace bgfx
 		BGFX_API_FUNC(void setViewFrameBuffer(ViewId _id, FrameBufferHandle _handle) )
 		{
 			BGFX_CHECK_HANDLE_INVALID_OK("setViewFrameBuffer", m_frameBufferHandle, _handle);
+			BX_ASSERT(!isValid(_handle) || !m_frameBufferRef[_handle.idx].m_transient || m_submit->m_frameNum == m_frameBufferRef[_handle.idx].m_transientFrame
+				, "Transient frame buffer (handle %d) used past the frame it was allocated in."
+				, _handle.idx
+				);
 			m_view[_id].setFrameBuffer(_handle);
 		}
 
@@ -9281,6 +9525,52 @@ namespace bgfx
 			uint16_t newHandle;
 			bool     dedicated;
 		};
+
+		struct TransientTexture
+		{
+			TextureHandle       handle;
+			uint32_t            frameNum;
+			uint16_t            width;
+			uint16_t            height;
+			uint16_t            depth;
+			uint16_t            numLayers;
+			TextureFormat::Enum format;
+			uint64_t            flags;
+			bool                cubeMap;
+			bool                hasMips;
+		};
+
+		struct TransientFrameBuffer
+		{
+			FrameBufferHandle handle;
+			uint32_t          frameNum;
+			uint8_t           num;
+			Attachment        attachment[BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS];
+		};
+
+		struct TransientInterval
+		{
+			int64_t  size;
+			int64_t  offset;
+			uint16_t first;
+			uint16_t last;
+		};
+
+		void transientCollect();
+		void transientUseFrameBuffer(ViewId _id, FrameBufferHandle _handle);
+		void transientPlan();
+
+		bx::ArrayT<TransientTexture>     m_transientTextures{g_allocatorHandle};
+		bx::ArrayT<TransientFrameBuffer> m_transientFrameBuffers{g_allocatorHandle};
+
+		using TransientTextureBits = bx::FixedBitArrayT<BGFX_CONFIG_MAX_TEXTURES>;
+		using TransientUse         = EncoderImpl::TransientUse;
+		TransientTextureBits          m_transientTextureBits;
+		bx::ArrayT<TransientUse>      m_transientFrameUses{g_allocatorHandle};
+		bx::ArrayT<uint16_t>          m_transientTouched{g_allocatorHandle};
+		bx::ArrayT<TransientInterval> m_transientIntervals{g_allocatorHandle};
+		uint16_t                      m_transientFirst[BGFX_CONFIG_MAX_TEXTURES];
+		uint16_t                      m_transientLast[BGFX_CONFIG_MAX_TEXTURES];
 
 		bx::ArrayT<DynamicBufferMove>   m_dynamicVertexBufferMoves{g_allocatorHandle};
 		bx::ArrayT<DynamicBufferMove>   m_dynamicIndexBufferMoves{g_allocatorHandle};

@@ -504,6 +504,18 @@ static_assert(BGFX_CONFIG_MAX_VERTEX_STREAMS < 32, "Must be less than 32!");
 #	define BGFX_CONFIG_MAX_FRAME_BUFFERS 128
 #endif // BGFX_CONFIG_MAX_FRAME_BUFFERS
 
+/// Number of frames unused transient texture or frame buffer is kept. Default is 60.
+#ifndef BGFX_CONFIG_TRANSIENT_KEEP_FRAMES
+#	define BGFX_CONFIG_TRANSIENT_KEEP_FRAMES 60
+#endif // BGFX_CONFIG_TRANSIENT_KEEP_FRAMES
+
+/// Minimum number of frames unused transient texture or frame buffer is kept. Default is 16.
+#ifndef BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES
+#	define BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES 16
+#endif // BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES
+
+static_assert(BGFX_CONFIG_TRANSIENT_KEEP_FRAMES >= BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES, "Must be at least BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES!");
+
 /// Maximum number of attachments (color + depth/stencil) per frame buffer.
 /// Default is 8.
 #ifndef BGFX_CONFIG_MAX_FRAME_BUFFER_ATTACHMENTS
