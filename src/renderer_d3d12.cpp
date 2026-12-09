@@ -691,7 +691,124 @@ namespace bgfx { namespace d3d12
 
 	static bool reportDeviceLost(HRESULT _hr);
 
-	ID3D12Resource* createCommittedResource(ID3D12Device* _device, HeapProperty::Enum _heapProperty, const D3D12_RESOURCE_DESC* _resourceDesc, const D3D12_CLEAR_VALUE* _clearValue, bool _memSet = false, D3D12_HEAP_FLAGS _heapFlags = D3D12_HEAP_FLAG_NONE)
+	static int64_t s_memoryUsed[MemoryType::Count];
+
+	static const GUID IID_IUnknownBgfx  = { 0x00000000, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+	static const GUID IID_MemoryTracker = { 0x5b2f9c3e, 0x8d41, 0x4a7f, { 0x9e, 0x16, 0x3c, 0x58, 0x0b, 0x7d, 0xa2, 0x91 } };
+
+	struct MemoryTrackerD3D12 : public IUnknown
+	{
+		MemoryTrackerD3D12(MemoryType::Enum _type, int64_t _size)
+			: m_size(_size)
+			, m_refCount(1)
+			, m_type(_type)
+		{
+			bx::atomicFetchAndAdd<int64_t>(&s_memoryUsed[m_type], m_size);
+		}
+
+		virtual ~MemoryTrackerD3D12()
+		{
+		}
+
+		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID _riid, void** _out) override
+		{
+			if (0 == bx::memCmp(&_riid, &IID_IUnknownBgfx, sizeof(GUID) ) )
+			{
+				AddRef();
+				*_out = this;
+				return S_OK;
+			}
+
+			*_out = NULL;
+			return E_NOINTERFACE;
+		}
+
+		ULONG STDMETHODCALLTYPE AddRef() override
+		{
+			return ULONG(bx::atomicFetchAndAdd<int32_t>(&m_refCount, 1) + 1);
+		}
+
+		ULONG STDMETHODCALLTYPE Release() override
+		{
+			const int32_t refCount = bx::atomicFetchAndSub<int32_t>(&m_refCount, 1) - 1;
+
+			if (0 == refCount)
+			{
+				bx::atomicFetchAndSub<int64_t>(&s_memoryUsed[m_type], m_size);
+				MemoryTrackerD3D12* tracker = this;
+				bx::deletePtr(tracker);
+			}
+
+			return ULONG(refCount);
+		}
+
+		int64_t          m_size;
+		int32_t          m_refCount;
+		MemoryType::Enum m_type;
+	};
+
+	static void memoryTrack(ID3D12Object* _object, MemoryType::Enum _type, uint64_t _size)
+	{
+		if (NULL == _object)
+		{
+			return;
+		}
+
+		MemoryTrackerD3D12* tracker = BX_NEW_PTR(g_allocatorBlk, MemoryTrackerD3D12)(_type, int64_t(_size) );
+		_object->SetPrivateDataInterface(IID_MemoryTracker, tracker);
+		tracker->Release();
+	}
+
+	static D3D12_RESOURCE_ALLOCATION_INFO getResourceAllocationInfo(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _desc)
+	{
+		D3D12_RESOURCE_ALLOCATION_INFO rai;
+#if BX_COMPILER_MSVC || (BX_COMPILER_CLANG && defined(_MSC_VER) )
+		rai = _device->GetResourceAllocationInfo(1, 1, &_desc);
+#else
+		_device->GetResourceAllocationInfo(&rai, 1, 1, &_desc);
+#endif // BX_COMPILER_MSVC || (BX_COMPILER_CLANG && defined(_MSC_VER) )
+		return rai;
+	}
+
+	static uint64_t getResourceSize(ID3D12Device* _device, const D3D12_RESOURCE_DESC& _desc)
+	{
+		return getResourceAllocationInfo(_device, _desc).SizeInBytes;
+	}
+
+	static void memoryTrackDescriptorHeap(ID3D12Device* _device, ID3D12DescriptorHeap* _heap, const D3D12_DESCRIPTOR_HEAP_DESC& _desc)
+	{
+		memoryTrack(_heap, MemoryType::Internal, uint64_t(_desc.NumDescriptors)*_device->GetDescriptorHandleIncrementSize(_desc.Type) );
+	}
+
+	static void memoryTrackQueryHeap(ID3D12QueryHeap* _heap, const D3D12_QUERY_HEAP_DESC& _desc)
+	{
+		const uint64_t size = D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS == _desc.Type
+			? sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS)
+			: sizeof(uint64_t)
+			;
+		memoryTrack(_heap, MemoryType::Internal, uint64_t(_desc.Count)*size);
+	}
+
+	static MemoryType::Enum getMemoryType(HeapProperty::Enum _heapProperty, const D3D12_RESOURCE_DESC& _desc)
+	{
+		if (HeapProperty::Upload   == _heapProperty
+		||  HeapProperty::ReadBack == _heapProperty)
+		{
+			return MemoryType::Staging;
+		}
+
+		if (D3D12_RESOURCE_DIMENSION_BUFFER == _desc.Dimension)
+		{
+			return MemoryType::Buffer;
+		}
+
+		return 0 != (_desc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) )
+			? MemoryType::RenderTarget
+			: MemoryType::Texture
+			;
+	}
+
+	ID3D12Resource* createCommittedResource(ID3D12Device* _device, HeapProperty::Enum _heapProperty, const D3D12_RESOURCE_DESC* _resourceDesc, const D3D12_CLEAR_VALUE* _clearValue, bool _memSet = false, D3D12_HEAP_FLAGS _heapFlags = D3D12_HEAP_FLAG_NONE, MemoryType::Enum _type = MemoryType::Count)
 	{
 		const HeapProperty& heapProperty = s_heapProperties[_heapProperty];
 		ID3D12Resource* resource = NULL;
@@ -730,10 +847,15 @@ namespace bgfx { namespace d3d12
 			resource->Unmap(0, NULL);
 		}
 
+		memoryTrack(resource
+			, MemoryType::Count == _type ? getMemoryType(_heapProperty, *_resourceDesc) : _type
+			, getResourceSize(_device, *_resourceDesc)
+			);
+
 		return resource;
 	}
 
-	ID3D12Resource* createCommittedResource(ID3D12Device* _device, HeapProperty::Enum _heapProperty, uint64_t _size, D3D12_RESOURCE_FLAGS _flags = D3D12_RESOURCE_FLAG_NONE, D3D12_HEAP_FLAGS _heapFlags = D3D12_HEAP_FLAG_NONE)
+	ID3D12Resource* createCommittedResource(ID3D12Device* _device, HeapProperty::Enum _heapProperty, uint64_t _size, D3D12_RESOURCE_FLAGS _flags = D3D12_RESOURCE_FLAG_NONE, D3D12_HEAP_FLAGS _heapFlags = D3D12_HEAP_FLAG_NONE, MemoryType::Enum _type = MemoryType::Count)
 	{
 		D3D12_RESOURCE_DESC resourceDesc = {};
 		resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -748,7 +870,7 @@ namespace bgfx { namespace d3d12
 		resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 		resourceDesc.Flags  = _flags;
 
-		return createCommittedResource(_device, _heapProperty, &resourceDesc, NULL, false, _heapFlags);
+		return createCommittedResource(_device, _heapProperty, &resourceDesc, NULL, false, _heapFlags, _type);
 	}
 
 	inline bool isLost(HRESULT _hr)
@@ -1703,6 +1825,7 @@ namespace bgfx { namespace d3d12
 					, IID_ID3D12DescriptorHeap
 					, (void**)&m_rtvDescriptorHeap
 					) );
+				memoryTrackDescriptorHeap(m_device, m_rtvDescriptorHeap, rtvDescHeap);
 
 				D3D12_DESCRIPTOR_HEAP_DESC dsvDescHeap;
 				dsvDescHeap.NumDescriptors = BGFX_CONFIG_MAX_FRAME_BUFFERS+2;
@@ -1713,6 +1836,7 @@ namespace bgfx { namespace d3d12
 					, IID_ID3D12DescriptorHeap
 					, (void**)&m_dsvDescriptorHeap
 					) );
+				memoryTrackDescriptorHeap(m_device, m_dsvDescriptorHeap, dsvDescHeap);
 
 				D3D12_DESCRIPTOR_HEAP_DESC textureSrvDescHeap;
 				textureSrvDescHeap.NumDescriptors = BGFX_CONFIG_MAX_TEXTURES;
@@ -1723,6 +1847,7 @@ namespace bgfx { namespace d3d12
 					, IID_ID3D12DescriptorHeap
 					, (void**)&m_textureSrvHeap
 					) );
+				memoryTrackDescriptorHeap(m_device, m_textureSrvHeap, textureSrvDescHeap);
 
 				for (uint32_t ii = 0; ii < BX_COUNTOF(m_scratchBuffer); ++ii)
 				{
@@ -1921,6 +2046,12 @@ namespace bgfx { namespace d3d12
 					&& BX_ENABLED(BX_PLATFORM_XBOXONE)
 					&& m_architecture.UMA
 					;
+
+				m_transientAliasing = D3D12_RESOURCE_HEAP_TIER_2 <= m_options.ResourceHeapTier;
+				g_caps.supported   |= m_transientAliasing ? BGFX_CAPS_TEXTURE_ALIASING : 0;
+				m_transientPlaced.setCount(BGFX_CONFIG_MAX_TEXTURES);
+				m_transientPlaced.clear(true);
+				m_transientKeepFrames = _init.limits.numTransientKeepFrames;
 
 				g_caps.supported |= ( 0
 					| BGFX_CAPS_BLEND_INDEPENDENT
@@ -2362,6 +2493,7 @@ namespace bgfx { namespace d3d12
 			m_device->SetPrivateDataInterface(IID_ID3D12CommandQueue, NULL);
 			m_cmd.shutdown();
 			m_memoryAllocator.shutdown();
+			DX_RELEASE(m_transientHeap, 0);
 
 			DX_RELEASE(m_device, 0);
 			DX_RELEASE_I(m_deviceFactory);
@@ -2677,6 +2809,8 @@ namespace bgfx { namespace d3d12
 				, IID_ID3D12Resource
 				, (void**)&ts.m_ptr
 				);
+
+			memoryTrack(SUCCEEDED(hr) ? ts.m_ptr : NULL, MemoryType::Staging, resourceDesc.Width);
 
 			void* data = NULL;
 
@@ -3374,6 +3508,11 @@ namespace bgfx { namespace d3d12
 				break;
 
 			case Handle::Texture:
+				if (NULL != m_textures[_handle.idx].m_transient)
+				{
+					bx::strCopy(m_textures[_handle.idx].m_transient->name, TransientTextureD3D12::kMaxName, bx::StringView(_name, _len) );
+				}
+
 				setDebugObjectName(m_textures[_handle.idx].m_ptr, "%.*s", _len, _name);
 				break;
 
@@ -3388,6 +3527,30 @@ namespace bgfx { namespace d3d12
 		}
 
 		void submitBlit(BlitState& _bs, uint16_t _view);
+
+		struct TransientPlace
+		{
+			uint64_t size;
+			uint64_t alignment;
+			uint64_t offset;
+			uint16_t handle;
+			uint16_t first;
+			uint16_t last;
+		};
+
+		using TextureBits = bx::FixedBitArrayT<BGFX_CONFIG_MAX_TEXTURES>;
+
+		void transientPlace(const Frame* _render);
+		void transientHeapCreate(uint64_t _size, TextureBits& _changed);
+		void transientActivate(uint16_t _pos);
+
+		bool isTransientDead(const TextureD3D12& _texture) const
+		{
+			return true
+				&& NULL != _texture.m_transient
+				&& _texture.m_transient->last < m_transientPos
+				;
+		}
 
 		void blitBufferTexture(const BlitItem& _blit);
 
@@ -3842,6 +4005,12 @@ namespace bgfx { namespace d3d12
 					for (uint8_t ii = 0, num = frameBuffer.m_num; ii < num; ++ii)
 					{
 						TextureD3D12& texture = m_textures[frameBuffer.m_texture[ii].idx];
+
+						if (isTransientDead(texture) )
+						{
+							continue;
+						}
+
 						const Attachment& at = frameBuffer.m_attachment[frameBuffer.m_colorAttachIdx[ii]];
 						texture.setState(m_commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, at.mip, 1, at.layer, at.numLayers);
 					}
@@ -3850,7 +4019,8 @@ namespace bgfx { namespace d3d12
 					{
 						TextureD3D12& texture = m_textures[frameBuffer.m_depth.idx];
 						const bool writeOnly  = 0 != (texture.m_flags&BGFX_TEXTURE_RT_WRITE_ONLY);
-						if (!writeOnly)
+						if (!writeOnly
+						&&  !isTransientDead(texture) )
 						{
 							texture.setState(m_commandList, D3D12_RESOURCE_STATE_DEPTH_READ);
 						}
@@ -5535,6 +5705,19 @@ namespace bgfx { namespace d3d12
 		Rect m_resolveArea;
 		bool m_rtMsaa;
 		bool m_directAccessSupport;
+		bool m_transientAliasing = false;
+
+		ID3D12Heap*                m_transientHeap           = NULL;
+		uint64_t                   m_transientHeapSize       = 0;
+		int64_t                    m_transientUsed           = 0;
+		int64_t                    m_transientNeeded         = 0;
+		uint32_t                   m_transientHeapGeneration = 0;
+		uint32_t                   m_transientHeapOversized  = 0;
+		uint32_t                   m_transientKeepFrames     = 0;
+		uint32_t                   m_transientNext           = 0;
+		uint16_t                   m_transientPos            = UINT16_MAX;
+		TextureBits                m_transientPlaced;
+		bx::ArrayT<TransientPlace> m_transientPlaces{g_allocatorHandle};
 		bool m_shaderF16Support;
 		bool m_variableRateShadingSupport;
 		bool m_additionalShadingRatesSupport;
@@ -5634,6 +5817,7 @@ namespace bgfx { namespace d3d12
 			, IID_ID3D12DescriptorHeap
 			, (void**)&heap
 			) );
+		memoryTrackDescriptorHeap(device, heap, desc);
 
 		if (NULL != m_heap)
 		{
@@ -6112,7 +6296,7 @@ namespace bgfx { namespace d3d12
 	{
 		ID3D12Device* device = s_renderD3D12->m_device;
 
-		_chunk.upload = createCommittedResource(device, HeapProperty::Upload, m_chunkSize);
+		_chunk.upload = createCommittedResource(device, HeapProperty::Upload, m_chunkSize, D3D12_RESOURCE_FLAG_NONE, D3D12_HEAP_FLAG_NONE, MemoryType::UniformBuffer);
 		_chunk.buffer = _chunk.upload->GetGPUVirtualAddress();
 
 		D3D12_RANGE readRange = { 0, 0 };
@@ -6160,6 +6344,7 @@ namespace bgfx { namespace d3d12
 			, IID_ID3D12DescriptorHeap
 			, (void**)&m_heap
 			) );
+		memoryTrackDescriptorHeap(device, m_heap, desc);
 
 		m_cpuHandle = getCPUHandleHeapStart(m_heap);
 		m_gpuHandle = getGPUHandleHeapStart(m_heap);
@@ -6344,6 +6529,7 @@ namespace bgfx { namespace d3d12
 			, IID_ID3D12QueryHeap
 			, (void**)&m_pipelineStatsQueryHeap
 			) );
+		memoryTrackQueryHeap(m_pipelineStatsQueryHeap, queryHeapDesc);
 		setDebugObjectName(m_pipelineStatsQueryHeap, "Pipeline Statistics Query Heap");
 
 		m_pipelineStatsReadBack = createCommittedResource(_device, HeapProperty::ReadBack, kMaxCommandLists*sizeof(D3D12_QUERY_DATA_PIPELINE_STATISTICS) );
@@ -6415,6 +6601,7 @@ namespace bgfx { namespace d3d12
 		slab.kind = _kind;
 
 		++m_numSlabs[_kind];
+		memoryTrack(slab.heap, MemoryKindD3D12::Buffer == _kind ? MemoryType::Buffer : MemoryType::Texture, _size);
 
 		_allocator.addSlab(bx::Blk(uint64_t(slabIdx + 1) << kSlabShift, _size, 0, false, bx::AllocatorOp::Allocate) );
 
@@ -8090,7 +8277,14 @@ namespace bgfx { namespace d3d12
 				state = D3D12_RESOURCE_STATE_COPY_DEST;
 			}
 
+			const bool transient = true
+				&& 0 != (m_flags & BGFX_TEXTURE_INTERNAL_TRANSIENT)
+				&& s_renderD3D12->m_transientAliasing
+				&& !externalShared
+				;
+
 			const bool directAccess = s_renderD3D12->m_directAccessSupport
+				&& !transient
 				&& !renderTarget
 //				&& !readBack
 				&& !blit
@@ -8222,6 +8416,7 @@ namespace bgfx { namespace d3d12
 				}
 
 				const bool placed = true
+					&& !transient
 					&& !renderTarget
 					&& !needResolve
 					&& !externalShared
@@ -8260,7 +8455,8 @@ namespace bgfx { namespace d3d12
 					}
 				}
 
-				if (NULL == m_ptr)
+				if (NULL == m_ptr
+				&&  !transient)
 				{
 					m_ptr = createCommittedResource(
 						  device
@@ -8278,6 +8474,11 @@ namespace bgfx { namespace d3d12
 				{
 					resourceDesc.MipLevels = savedMipLevels;
 					resourceDesc.Flags     = savedFlags;
+				}
+
+				if (transient)
+				{
+					transientInit(resourceDesc, clearValue, state, needResolve, depth);
 				}
 
 				if (externalShared
@@ -8443,6 +8644,122 @@ namespace bgfx { namespace d3d12
 				m_singleMsaa = NULL;
 			}
 		}
+
+		if (NULL != m_transient)
+		{
+			s_renderD3D12->m_transientPlaced.set(s_renderD3D12->m_textures.indexOf(*this), false);
+			bx::deletePtr(m_transient);
+			m_transient = NULL;
+		}
+	}
+
+	void TextureD3D12::transientInit(const D3D12_RESOURCE_DESC& _desc, const D3D12_CLEAR_VALUE* _clearValue, D3D12_RESOURCE_STATES _state, bool _resolve, bool _depth)
+	{
+		ID3D12Device* device = s_renderD3D12->m_device;
+
+		m_transient = BX_NEW_PTR(g_allocatorBlk, TransientTextureD3D12);
+
+		TransientTextureD3D12& tt = *m_transient;
+		tt.desc           = _desc;
+		tt.resolveDesc    = _desc;
+		tt.clearValue     = NULL != _clearValue ? *_clearValue : D3D12_CLEAR_VALUE{};
+		tt.state          = _state;
+		tt.offset         = UINT64_MAX;
+		tt.heapGeneration = 0;
+		tt.last           = 0;
+		tt.hasClearValue  = NULL != _clearValue;
+		tt.hasResolve     = _resolve;
+		tt.name[0]        = '\0';
+
+		if (_resolve)
+		{
+			tt.desc.MipLevels = 1;
+			tt.desc.Flags    &= ~D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+			tt.resolveDesc.Alignment  = 0;
+			tt.resolveDesc.SampleDesc = s_msaa[0];
+			tt.resolveDesc.Flags     &= _depth
+				? ~D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
+				: ~(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
+				;
+		}
+
+		const D3D12_RESOURCE_ALLOCATION_INFO rai = getResourceAllocationInfo(device, tt.desc);
+		tt.size          = rai.SizeInBytes;
+		tt.alignment     = rai.Alignment;
+		tt.resolveOffset = 0;
+
+		if (_resolve)
+		{
+			const D3D12_RESOURCE_ALLOCATION_INFO resolveRai = getResourceAllocationInfo(device, tt.resolveDesc);
+			tt.resolveOffset = bx::alignUp(tt.size, size_t(resolveRai.Alignment) );
+			tt.size          = tt.resolveOffset + resolveRai.SizeInBytes;
+			tt.alignment     = bx::max(tt.alignment, resolveRai.Alignment);
+		}
+	}
+
+	void TextureD3D12::transientCreate(ID3D12Heap* _heap, uint64_t _offset, uint32_t _heapGeneration)
+	{
+		transientRelease();
+
+		ID3D12Device* device = s_renderD3D12->m_device;
+		TransientTextureD3D12& tt = *m_transient;
+
+		DX_CHECK(device->CreatePlacedResource(
+			  _heap
+			, _offset
+			, &tt.desc
+			, tt.state
+			, tt.hasClearValue ? &tt.clearValue : NULL
+			, IID_ID3D12Resource
+			, (void**)&m_ptr
+			) );
+
+		if (tt.hasResolve)
+		{
+			DX_CHECK(device->CreatePlacedResource(
+				  _heap
+				, _offset + tt.resolveOffset
+				, &tt.resolveDesc
+				, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+				, NULL
+				, IID_ID3D12Resource
+				, (void**)&m_singleMsaa
+				) );
+		}
+
+		m_state           = tt.state;
+		m_srvHandle.ptr   = 0;
+		tt.offset         = _offset;
+		tt.heapGeneration = _heapGeneration;
+
+		if ('\0' != tt.name[0])
+		{
+			setDebugObjectName(m_ptr, "%s", tt.name);
+			setDebugObjectName(m_singleMsaa, "%s", tt.name);
+		}
+	}
+
+	void TextureD3D12::transientRelease()
+	{
+		if (NULL != m_ptr)
+		{
+			s_renderD3D12->m_cmd.release(m_ptr);
+			m_ptr = NULL;
+		}
+
+		if (NULL != m_singleMsaa)
+		{
+			s_renderD3D12->m_cmd.release(m_singleMsaa);
+			m_singleMsaa = NULL;
+		}
+
+		bx::freePtr(m_subStates);
+		m_subStates = NULL;
+
+		m_state          = D3D12_RESOURCE_STATE_COMMON;
+		m_srvHandle.ptr  = 0;
+		m_transient->offset = UINT64_MAX;
 	}
 
 	void TextureD3D12::clear(ID3D12GraphicsCommandList* _commandList, uint8_t _mip, uint8_t _numMips, uint16_t _layer, uint16_t _numLayers)
@@ -9337,6 +9654,7 @@ namespace bgfx { namespace d3d12
 				, IID_ID3D12Resource
 				, (void**)&m_backBufferColor[ii]
 				) );
+			memoryTrack(m_backBufferColor[ii], MemoryType::SwapChain, getResourceSize(device, getResourceDesc(m_backBufferColor[ii]) ) );
 
 			D3D12_RENDER_TARGET_VIEW_DESC rtvDesc;
 			rtvDesc.Format = getBackBufferFormat(m_desc);
@@ -9590,9 +9908,8 @@ namespace bgfx { namespace d3d12
 
 					if (0 == m_width)
 					{
-						D3D12_RESOURCE_DESC desc = getResourceDesc(texture.m_ptr);
-						m_width  = bx::max<uint32_t>(1, uint32_t(desc.Width)  >> at.mip);
-						m_height = bx::max<uint32_t>(1, uint32_t(desc.Height) >> at.mip);
+						m_width  = bx::max<uint32_t>(1, texture.m_width  >> at.mip);
+						m_height = bx::max<uint32_t>(1, texture.m_height >> at.mip);
 					}
 
 					const DXGI_SAMPLE_DESC& msaa = texture.m_sampleDesc;
@@ -9888,6 +10205,7 @@ namespace bgfx { namespace d3d12
 			, IID_ID3D12QueryHeap
 			, (void**)&m_queryHeap
 			) );
+		memoryTrackQueryHeap(m_queryHeap, queryHeapDesc);
 		setDebugObjectName(m_queryHeap, "Timer Query Heap");
 
 		const uint32_t size = queryHeapDesc.Count*sizeof(uint64_t);
@@ -10033,6 +10351,7 @@ namespace bgfx { namespace d3d12
 			, IID_ID3D12QueryHeap
 			, (void**)&m_queryHeap
 			) );
+		memoryTrackQueryHeap(m_queryHeap, queryHeapDesc);
 
 		const uint32_t size = BX_COUNTOF(m_handle)*sizeof(uint64_t);
 		m_readback = createCommittedResource(
@@ -10500,6 +10819,251 @@ namespace bgfx { namespace d3d12
 		buffer.setState(m_commandList, bufferState);
 	}
 
+	static int32_t transientPlaceSizeCompare(const void* _lhs, const void* _rhs)
+	{
+		using TransientPlace = RendererContextD3D12::TransientPlace;
+		const TransientPlace& lhs = *(const TransientPlace*)_lhs;
+		const TransientPlace& rhs = *(const TransientPlace*)_rhs;
+
+		if (lhs.size != rhs.size)
+		{
+			return lhs.size > rhs.size ? -1 : 1;
+		}
+
+		return int32_t(lhs.handle) - int32_t(rhs.handle);
+	}
+
+	static int32_t transientPlaceFirstCompare(const void* _lhs, const void* _rhs)
+	{
+		using TransientPlace = RendererContextD3D12::TransientPlace;
+		const TransientPlace& lhs = *(const TransientPlace*)_lhs;
+		const TransientPlace& rhs = *(const TransientPlace*)_rhs;
+
+		if (lhs.first != rhs.first)
+		{
+			return int32_t(lhs.first) - int32_t(rhs.first);
+		}
+
+		return int32_t(lhs.handle) - int32_t(rhs.handle);
+	}
+
+	struct TransientFrameBufferReset
+	{
+		void operator()(FrameBufferD3D12& _frameBuffer) const
+		{
+			if (_frameBuffer.isSwapChain() )
+			{
+				return;
+			}
+
+			for (uint32_t ii = 0, num = _frameBuffer.m_numTh; ii < num; ++ii)
+			{
+				const TextureHandle handle = _frameBuffer.m_attachment[ii].handle;
+
+				if (isValid(handle)
+				&&  changed->get(handle.idx) )
+				{
+					_frameBuffer.postReset();
+					return;
+				}
+			}
+		}
+
+		const RendererContextD3D12::TextureBits* changed;
+	};
+
+	void RendererContextD3D12::transientPlace(const Frame* _render)
+	{
+		m_transientPlaces.clear();
+		m_transientNext = 0;
+
+		for (uint32_t ii = 0, num = _render->m_transientLifetimes.getCount(); ii < num; ++ii)
+		{
+			const TransientLifetime& lifetime = _render->m_transientLifetimes[ii];
+			TextureD3D12& texture = m_textures[lifetime.handle];
+
+			if (NULL == texture.m_transient)
+			{
+				continue;
+			}
+
+			texture.m_transient->last = lifetime.last;
+
+			m_transientPlaces.add(
+				{
+					.size      = texture.m_transient->size,
+					.alignment = texture.m_transient->alignment,
+					.offset    = 0,
+					.handle    = lifetime.handle,
+					.first     = lifetime.first,
+					.last      = lifetime.last,
+				});
+		}
+
+		const uint32_t numPlaces = m_transientPlaces.getCount();
+
+		bx::quickSort(m_transientPlaces.getPtr(), numPlaces, sizeof(TransientPlace), transientPlaceSizeCompare);
+
+		uint64_t heapSize = 0;
+		m_transientUsed   = 0;
+
+		for (uint32_t ii = 0; ii < numPlaces; ++ii)
+		{
+			TransientPlace& at = m_transientPlaces[ii];
+
+			for (bool moved = true; moved;)
+			{
+				moved = false;
+
+				for (uint32_t jj = 0; jj < ii; ++jj)
+				{
+					const TransientPlace& placed = m_transientPlaces[jj];
+
+					if (true
+					&&  at.first      <= placed.last
+					&&  placed.first  <= at.last
+					&&  at.offset     <  placed.offset + placed.size
+					&&  placed.offset <  at.offset + at.size)
+					{
+						at.offset = bx::alignUp(placed.offset + placed.size, size_t(at.alignment) );
+						moved     = true;
+					}
+				}
+			}
+
+			heapSize = bx::max(heapSize, uint64_t(bx::alignUp(at.offset + at.size, size_t(at.alignment) ) ) );
+			m_transientUsed += int64_t(bx::alignUp(at.size, size_t(at.alignment) ) );
+		}
+
+		m_transientNeeded = int64_t(heapSize);
+
+		TextureBits changed;
+		changed.setCount(BGFX_CONFIG_MAX_TEXTURES);
+		changed.clear(true);
+
+		const bool oversized = true
+			&& 0 != m_transientKeepFrames
+			&& 2*heapSize < m_transientHeapSize
+			;
+
+		m_transientHeapOversized = oversized ? m_transientHeapOversized + 1 : 0;
+
+		if (heapSize > m_transientHeapSize
+		||  m_transientHeapOversized > m_transientKeepFrames)
+		{
+			transientHeapCreate(heapSize, changed);
+			m_transientHeapOversized = 0;
+		}
+
+		for (uint32_t ii = 0; ii < numPlaces; ++ii)
+		{
+			const TransientPlace& place = m_transientPlaces[ii];
+			TextureD3D12& texture = m_textures[place.handle];
+			const TransientTextureD3D12& tt = *texture.m_transient;
+
+			if (tt.heapGeneration != m_transientHeapGeneration
+			||  tt.offset         != place.offset)
+			{
+				texture.transientCreate(m_transientHeap, place.offset, m_transientHeapGeneration);
+				m_transientPlaced.set(place.handle, true);
+				changed.set(place.handle, true);
+			}
+		}
+
+		if (changed.begin() != changed.end() )
+		{
+			m_frameBuffers.each(TransientFrameBufferReset{ .changed = &changed });
+		}
+
+		bx::quickSort(m_transientPlaces.getPtr(), numPlaces, sizeof(TransientPlace), transientPlaceFirstCompare);
+	}
+
+	void RendererContextD3D12::transientHeapCreate(uint64_t _size, TextureBits& _changed)
+	{
+		for (uint32_t handle : m_transientPlaced)
+		{
+			m_textures[uint16_t(handle)].transientRelease();
+			_changed.set(handle, true);
+		}
+
+		m_transientPlaced.clear(true);
+
+		if (NULL != m_transientHeap)
+		{
+			m_cmd.release(m_transientHeap);
+			m_transientHeap = NULL;
+		}
+
+		m_transientHeapSize = 0;
+		++m_transientHeapGeneration;
+
+		if (0 == _size)
+		{
+			return;
+		}
+
+		D3D12_HEAP_DESC heapDesc;
+		heapDesc.SizeInBytes = bx::alignUp(_size, size_t(D3D12_DEFAULT_MSAA_RESOURCE_PLACEMENT_ALIGNMENT) );
+		heapDesc.Properties  = s_heapProperties[HeapProperty::Texture].m_properties;
+		heapDesc.Alignment   = D3D12_DEFAULT_MSAA_RESOURCE_PLACEMENT_ALIGNMENT;
+		heapDesc.Flags       = D3D12_HEAP_FLAG_ALLOW_ALL_BUFFERS_AND_TEXTURES;
+
+		const HRESULT hr = m_device->CreateHeap(&heapDesc, IID_ID3D12Heap, (void**)&m_transientHeap);
+		BGFX_FATAL(SUCCEEDED(hr), Fatal::UnableToCreateTexture, "Failed to create the transient texture heap (%" PRIu64 " bytes, hr 0x%08x).", heapDesc.SizeInBytes, uint32_t(hr) );
+
+		memoryTrack(m_transientHeap, MemoryType::RenderTarget, heapDesc.SizeInBytes);
+
+		m_transientHeapSize = heapDesc.SizeInBytes;
+	}
+
+	void RendererContextD3D12::transientActivate(uint16_t _pos)
+	{
+		for (uint32_t num = m_transientPlaces.getCount(); m_transientNext < num && m_transientPlaces[m_transientNext].first <= _pos; ++m_transientNext)
+		{
+			TextureD3D12& texture = m_textures[m_transientPlaces[m_transientNext].handle];
+			const TransientTextureD3D12& tt = *texture.m_transient;
+
+			D3D12_RESOURCE_BARRIER barrier[2];
+			uint32_t numBarriers = 0;
+
+			barrier[numBarriers].Type  = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+			barrier[numBarriers].Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+			barrier[numBarriers].Aliasing.pResourceBefore = NULL;
+			barrier[numBarriers].Aliasing.pResourceAfter  = texture.m_ptr;
+			++numBarriers;
+
+			if (NULL != texture.m_singleMsaa)
+			{
+				barrier[numBarriers].Type  = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+				barrier[numBarriers].Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+				barrier[numBarriers].Aliasing.pResourceBefore = NULL;
+				barrier[numBarriers].Aliasing.pResourceAfter  = texture.m_singleMsaa;
+				++numBarriers;
+			}
+
+			m_commandList->ResourceBarrier(numBarriers, barrier);
+
+			if (0 != (tt.desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) )
+			{
+				texture.setState(m_commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+				m_commandList->DiscardResource(texture.m_ptr, NULL);
+			}
+			else if (0 != (tt.desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) )
+			{
+				texture.setState(m_commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+				m_commandList->DiscardResource(texture.m_ptr, NULL);
+			}
+
+			if (NULL != texture.m_singleMsaa
+			&&  0 != (tt.resolveDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) )
+			{
+				setResourceBarrier(m_commandList, texture.m_singleMsaa, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+				m_commandList->DiscardResource(texture.m_singleMsaa, NULL);
+				setResourceBarrier(m_commandList, texture.m_singleMsaa, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			}
+		}
+	}
+
 	void RendererContextD3D12::submitBlit(BlitState& _bs, uint16_t _view)
 	{
 		TextureHandle currentSrc = { kInvalidHandle };
@@ -10510,6 +11074,8 @@ namespace bgfx { namespace d3d12
 
 		while (_bs.hasItem(_view) )
 		{
+			transientActivate(_bs.m_key.m_view);
+
 			const BlitItem& blit = _bs.advance();
 
 			if (blit.m_src.isBuffer()
@@ -11095,6 +11661,9 @@ namespace bgfx { namespace d3d12
 		{
 			setFrameBuffer(BGFX_INVALID_HANDLE, true);
 
+			transientPlace(_render);
+			m_transientPos = 0;
+
 			m_batch.begin();
 
 			viewState.m_rect = _render->view(0).m_rect;
@@ -11138,6 +11707,7 @@ namespace bgfx { namespace d3d12
 					currentSamplerStateIdx = kInvalidHandle;
 					currentProgram         = BGFX_INVALID_HANDLE;
 					hasPredefined          = false;
+					m_transientPos         = _render->m_viewOrder[view];
 
 					resolveFrameBuffer(renderView->m_fbh);
 
@@ -11155,6 +11725,7 @@ namespace bgfx { namespace d3d12
 
 					submitUniformCache(ucs, view);
 					submitBlit(bs, view);
+					transientActivate(m_transientPos);
 
 					fbh = renderView->m_fbh;
 					setFrameBuffer(fbh);
@@ -11966,6 +12537,7 @@ namespace bgfx { namespace d3d12
 
 			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS);
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
+			m_transientPos = UINT16_MAX;
 
 			if (0 < _render->m_numRenderItems)
 			{
@@ -12043,6 +12615,17 @@ namespace bgfx { namespace d3d12
 		perfStats.gpuMemoryMax  = int64_t(vmi[0].Budget);
 		perfStats.gpuMemoryUsed = int64_t(vmi[0].CurrentUsage);
 #endif // BX_PLATFORM_WINDOWS
+
+		for (uint32_t ii = 0; ii < MemoryType::Count; ++ii)
+		{
+			perfStats.memoryUsed[ii] = bx::atomicLoad(&s_memoryUsed[ii]);
+		}
+
+		if (m_transientAliasing)
+		{
+			perfStats.transientTextureMemoryUsed    = m_transientUsed;
+			perfStats.transientTextureMemoryAliased = m_transientNeeded;
+		}
 
 		LatencyReport latencyReport;
 		if (m_nvapi.getLatencyReport(latencyReport) )

@@ -929,6 +929,12 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			CHECK_FEATURE_AVAILABLE(m_hasMaximumDrawableCount, iOS 11.2, macOS 10.13.2, macCatalyst 13.1, tvOS 11.2, VISION_OS_MINIMUM *);
 			CHECK_FEATURE_AVAILABLE(m_hasCurrentAllocatedSize, iOS 11.0, macOS 10.13, macCatalyst 13.1, tvOS 11.0, VISION_OS_MINIMUM *);
 			CHECK_FEATURE_AVAILABLE(m_hasRecommendedMaxWorkingSetSize, iOS 16.0, macOS 10.12, macCatalyst 13.1, tvOS 16.0, VISION_OS_MINIMUM *);
+			CHECK_FEATURE_AVAILABLE(m_transientAliasing, iOS 13.0, macOS 10.15, macCatalyst 13.1, tvOS 13.0, VISION_OS_MINIMUM *);
+
+			m_transientAliasing   = m_transientAliasing && m_hasCPUCacheModesAndStorageModes;
+			m_transientKeepFrames = _init.limits.numTransientKeepFrames;
+			m_transientPlaced.setCount(BGFX_CONFIG_MAX_TEXTURES);
+			m_transientPlaced.clear(true);
 
 			m_fbh = BGFX_INVALID_HANDLE;
 			m_mainSwapChain = _init.swapChain;
@@ -1075,6 +1081,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				| BGFX_CAPS_TEXTURE_CUBE_ARRAY
 				: 0
 				;
+
+			g_caps.supported |= m_transientAliasing ? BGFX_CAPS_TEXTURE_ALIASING : 0;
 
 			g_caps.limits.maxTextureLayers = 2048;
 			g_caps.limits.maxVertexStreams = BGFX_CONFIG_MAX_VERTEX_STREAMS;
@@ -1308,6 +1316,12 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				m_mainFrameBuffer.destroy();
 
 				m_cmd.shutdown();
+
+				if (NULL != m_transientHeap)
+				{
+					m_memoryUsed[MemoryType::RenderTarget] -= int64_t(m_transientHeapSize);
+					MTL_RELEASE_I(m_transientHeap);
+				}
 
 				m_uniformScratchBuffer.destroy();
 
@@ -1959,7 +1973,15 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				break;
 
 			case Handle::Texture:
-				m_textures[_handle.idx].m_ptr->setLabel(nsstr(_name) );
+				if (NULL != m_textures[_handle.idx].m_transient)
+				{
+					bx::strCopy(m_textures[_handle.idx].m_transient->name, TransientTextureMtl::kMaxName, bx::StringView(_name, _len) );
+				}
+
+				if (NULL != m_textures[_handle.idx].m_ptr)
+				{
+					m_textures[_handle.idx].m_ptr->setLabel(nsstr(_name) );
+				}
 				break;
 
 			case Handle::VertexBuffer:
@@ -2566,6 +2588,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				const uint32_t size      = pitch*_rect.m_height;
 
 				MTL::Buffer* buffer = m_device->newBuffer(size, MTL::ResourceStorageModeShared);
+				memoryTrack(buffer, MemoryType::Staging);
 				uint8_t* data = (uint8_t*)buffer->contents();
 
 				for (uint32_t xx = 0; xx < _rect.m_width; ++xx)
@@ -2591,7 +2614,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 					, MTL::Origin::Make(_rect.m_x, _rect.m_y, 0)
 					);
 
-				MTL_RELEASE_DEFERRED(buffer);
+				MTL_RELEASE_DEFERRED_MEMORY(buffer, MemoryType::Staging);
 			}
 
 			endBlitEncoding();
@@ -4454,6 +4477,34 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		bool m_hasCurrentAllocatedSize;
 		bool m_hasRecommendedMaxWorkingSetSize;
 
+		int64_t m_memoryUsed[MemoryType::Count] = {};
+
+		struct TransientPlace
+		{
+			uint64_t size;
+			uint64_t alignment;
+			uint64_t offset;
+			uint16_t handle;
+			uint16_t first;
+			uint16_t last;
+		};
+
+		using TextureBits = bx::FixedBitArrayT<BGFX_CONFIG_MAX_TEXTURES>;
+
+		void transientPlace(const Frame* _render);
+		void transientHeapCreate(uint64_t _size);
+
+		bool                       m_transientAliasing   = false;
+		MTL::Heap*                 m_transientHeap       = NULL;
+		uint64_t                   m_transientHeapSize   = 0;
+		uint32_t                   m_transientGeneration = 0;
+		uint32_t                   m_transientOversized  = 0;
+		uint32_t                   m_transientKeepFrames = 0;
+		TextureBits                m_transientPlaced;
+		bx::ArrayT<TransientPlace> m_transientPlaces{g_allocatorHandle};
+		int64_t                    m_transientUsed   = 0;
+		int64_t                    m_transientNeeded = 0;
+
 		ChunkedScratchBufferMtl m_uniformScratchBuffer;
 
 		uint8_t  m_vsScratch[64<<10];
@@ -4593,11 +4644,12 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 	{
 		_chunk.buffer = s_renderMtl->m_device->newBuffer(m_chunkSize, MTL::ResourceCPUCacheModeDefaultCache);
 		_chunk.data   = (uint8_t*)_chunk.buffer->contents();
+		memoryTrack(_chunk.buffer, MemoryType::UniformBuffer);
 	}
 
 	void ChunkedScratchBufferMtl::destroyChunk(ChunkMtl& _chunk)
 	{
-		MTL_RELEASE_DEFERRED(_chunk.buffer);
+		MTL_RELEASE_DEFERRED_MEMORY(_chunk.buffer, MemoryType::UniformBuffer);
 	}
 
 	void ChunkedScratchBufferMtl::flushChunk(ChunkMtl& _chunk, uint32_t _size)
@@ -5013,6 +5065,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			m_ptr = s_renderMtl->m_device->newBuffer(size, MTL::ResourceCPUCacheModeDefaultCache);
 			bx::memCopy(m_ptr->contents(), _data, _size);
 		}
+
+		memoryTrack(m_ptr, MemoryType::Buffer);
 	}
 
 	void BufferMtl::update(uint32_t _offset, uint32_t _size, void* _data, bool _discard)
@@ -5039,16 +5093,18 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				, end - start
 				, MTL::ResourceCPUCacheModeDefaultCache
 				);
+			memoryTrack(temp, MemoryType::Staging);
 
 			bce->copyFromBuffer(temp, 0, m_ptr, start, end - start);
 
-			s_renderMtl->m_cmd.release(temp);
+			deferredRelease(temp, MemoryType::Staging);
 		}
 		else
 		{
 			MTL::Buffer* temp = s_renderMtl->m_device->newBuffer(_data, _size, MTL::ResourceCPUCacheModeDefaultCache);
+			memoryTrack(temp, MemoryType::Staging);
 			bce->copyFromBuffer(temp, 0, m_ptr, _offset, _size);
-			s_renderMtl->m_cmd.release(temp);
+			deferredRelease(temp, MemoryType::Staging);
 		}
 	}
 
@@ -5093,6 +5149,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		const uint32_t zeroPitch = tile * bpp / 8;
 
 		MTL::Buffer* zeros = s_renderMtl->m_device->newBuffer(zeroPitch*tile, MTL::ResourceCPUCacheModeDefaultCache);
+		memoryTrack(zeros, MemoryType::Staging);
 		bx::memSet(zeros->contents(), 0, zeroPitch*tile);
 
 		MTL::BlitCommandEncoder* bce = s_renderMtl->getBlitCommandEncoder();
@@ -5133,7 +5190,15 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			}
 		}
 
-		s_renderMtl->m_cmd.release(zeros);
+		deferredRelease(zeros, MemoryType::Staging);
+	}
+
+	static MemoryType::Enum getMemoryType(uint64_t _flags)
+	{
+		return 0 != (_flags & BGFX_TEXTURE_RT_MASK)
+			? MemoryType::RenderTarget
+			: MemoryType::Texture
+			;
 	}
 
 	void TextureMtl::create(const Memory* _mem, uint64_t _flags, uint8_t _skip, uint64_t _external)
@@ -5298,14 +5363,28 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				desc->setUsage(usage);
 			}
 
+			const bool aliased = true
+				&& 0 != (m_flags & BGFX_TEXTURE_INTERNAL_TRANSIENT)
+				&& s_renderMtl->m_transientAliasing
+				&& 0 == _external
+				&& !isVideoDecodeDst
+				;
+
 			if (0 != _external)
 			{
 				m_ptr    = (MTL::Texture*)(void*)_external;
 				m_flags |= BGFX_SAMPLER_INTERNAL_SHARED;
 			}
+			else if (aliased)
+			{
+				transientInit(desc, 0);
+				m_transient->altFormat   = altFormat;
+				m_transient->srgbMutable = srgbMutable;
+			}
 			else
 			{
 				m_ptr = s_renderMtl->m_device->newTexture(desc);
+				memoryTrack(m_ptr, getMemoryType(m_flags) );
 			}
 
 			if (srgbMutable
@@ -5355,12 +5434,21 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 						);
 				}
 
-				m_ptrMsaa = s_renderMtl->m_device->newTexture(desc);
-
-				if (srgbMutable
-				&&  NULL != m_ptrMsaa)
+				if (aliased
+				&&  !transient)
 				{
-					m_ptrMsaaAlt = m_ptrMsaa->newTextureView(altFormat);
+					transientInit(desc, 1);
+				}
+				else
+				{
+					m_ptrMsaa = s_renderMtl->m_device->newTexture(desc);
+					memoryTrack(m_ptrMsaa, getMemoryType(m_flags) );
+
+					if (srgbMutable
+					&&  NULL != m_ptrMsaa)
+					{
+						m_ptrMsaaAlt = m_ptrMsaa->newTextureView(altFormat);
+					}
 				}
 			}
 
@@ -5373,7 +5461,16 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			&&  desc->pixelFormat() == MTL::PixelFormatDepth32Float)
 			{
 				desc->setPixelFormat(MTL::PixelFormatStencil8);
-				m_ptrStencil = s_renderMtl->m_device->newTexture(desc);
+
+				if (aliased)
+				{
+					transientInit(desc, 2);
+				}
+				else
+				{
+					m_ptrStencil = s_renderMtl->m_device->newTexture(desc);
+					memoryTrack(m_ptrStencil, getMemoryType(m_flags) );
+				}
 			}
 
 			if (isVideoDecodeDst)
@@ -5478,6 +5575,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 								;
 
 							MTL::Buffer* staging = s_renderMtl->m_device->newBuffer(data, size, MTL::ResourceCPUCacheModeDefaultCache);
+							memoryTrack(staging, MemoryType::Staging);
 
 							s_renderMtl->getBlitCommandEncoder()->copyFromBuffer(
 								  staging
@@ -5491,7 +5589,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 								, MTL::Origin::Make(0, 0, 0)
 								);
 
-							s_renderMtl->m_cmd.release(staging);
+							deferredRelease(staging, MemoryType::Staging);
 						}
 						else
 						{
@@ -5519,13 +5617,27 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		videoDecoderDestroy(m_videoDecoder);
 		m_videoDecoder = NULL;
 
-		if (0 == (m_flags & BGFX_SAMPLER_INTERNAL_SHARED) )
+		if (NULL != m_transient)
 		{
-			MTL_RELEASE_DEFERRED(m_ptr);
+			transientRelease();
+
+			for (uint32_t ii = 0; ii < TransientTextureMtl::kNumTextures; ++ii)
+			{
+				MTL_RELEASE_I(m_transient->desc[ii]);
+			}
+
+			s_renderMtl->m_transientPlaced.set(s_renderMtl->m_textures.indexOf(*this), false);
+			bx::deletePtr(m_transient);
+			m_transient = NULL;
 		}
 
-		MTL_RELEASE_DEFERRED(m_ptrMsaa);
-		MTL_RELEASE_DEFERRED(m_ptrStencil);
+		if (0 == (m_flags & BGFX_SAMPLER_INTERNAL_SHARED) )
+		{
+			MTL_RELEASE_DEFERRED_MEMORY(m_ptr, getMemoryType(m_flags) );
+		}
+
+		MTL_RELEASE_DEFERRED_MEMORY(m_ptrMsaa, getMemoryType(m_flags) );
+		MTL_RELEASE_DEFERRED_MEMORY(m_ptrStencil, getMemoryType(m_flags) );
 		MTL_RELEASE_DEFERRED(m_ptrMsaaStencil);
 		MTL_RELEASE_DEFERRED(m_ptrAlt);
 		MTL_RELEASE_DEFERRED(m_ptrMsaaAlt);
@@ -5639,6 +5751,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			}
 
 			MTL::Texture* tempTexture = s_renderMtl->m_device->newTexture(desc);
+			memoryTrack(tempTexture, MemoryType::Staging);
 
 			MTL::Region region(0, 0, 0, width, height, _depth);
 
@@ -5657,7 +5770,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				);
 
 			MTL_RELEASE(desc, 0);
-			MTL_RELEASE_DEFERRED(tempTexture);
+			MTL_RELEASE_DEFERRED_MEMORY(tempTexture, MemoryType::Staging);
 		}
 
 		if (NULL != temp)
@@ -5765,20 +5878,54 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 	bool TextureMtl::useAltFormat(uint32_t _flags, uint32_t _bit) const
 	{
-		if (NULL == m_ptrAlt)
+		const bool hasAlt = NULL != m_transient
+			? m_transient->srgbMutable
+			: NULL != m_ptrAlt
+			;
+
+		if (!hasAlt)
 		{
 			return false;
 		}
 
-		const bool srgb = m_ptr->pixelFormat() == s_textureFormat[m_textureFormat].fmtSrgb;
+		const bool srgb = getPixelFormat() == s_textureFormat[m_textureFormat].fmtSrgb;
 		return srgb != (0 != (_flags & _bit) );
+	}
+
+	MTL::PixelFormat TextureMtl::getPixelFormat() const
+	{
+		return NULL != m_transient
+			? m_transient->desc[0]->pixelFormat()
+			: m_ptr->pixelFormat()
+			;
+	}
+
+	MTL::PixelFormat TextureMtl::getStencilPixelFormat() const
+	{
+		if (NULL != m_transient)
+		{
+			return NULL != m_transient->desc[2]
+				? m_transient->desc[2]->pixelFormat()
+				: MTL::PixelFormatInvalid
+				;
+		}
+
+		return NULL != m_ptrStencil
+			? m_ptrStencil->pixelFormat()
+			: MTL::PixelFormatInvalid
+			;
 	}
 
 	MTL::PixelFormat TextureMtl::getAttachmentPixelFormat(uint8_t _flags) const
 	{
-		return useAltFormat(_flags, BGFX_ATTACHMENT_SRGB)
-			? m_ptrAlt->pixelFormat()
-			: m_ptr->pixelFormat()
+		if (!useAltFormat(_flags, BGFX_ATTACHMENT_SRGB) )
+		{
+			return getPixelFormat();
+		}
+
+		return NULL != m_transient
+			? m_transient->altFormat
+			: m_ptrAlt->pixelFormat()
 			;
 	}
 
@@ -5988,7 +6135,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		MTL_RELEASE_DEFERRED(m_drawable);
 
 		MTL_RELEASE_DEFERRED(m_drawableTexture);
-		MTL_RELEASE_DEFERRED(m_screenshotTarget);
+		MTL_RELEASE_DEFERRED_MEMORY(m_screenshotTarget, MemoryType::Staging);
 
 		releaseBackBuffer();
 	}
@@ -6241,11 +6388,25 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		}
 		else
 		{
-			MTL_RELEASE_DEFERRED(m_backBufferStencil);
-			MTL_RELEASE_DEFERRED(m_backBufferDepth);
+			if (m_backBufferStencil == m_backBufferDepth)
+			{
+				MTL_RELEASE_DEFERRED(m_backBufferStencil);
+			}
+			else
+			{
+				MTL_RELEASE_DEFERRED_MEMORY(m_backBufferStencil, MemoryType::SwapChain);
+			}
+
+			MTL_RELEASE_DEFERRED_MEMORY(m_backBufferDepth, MemoryType::SwapChain);
 		}
 
-		MTL_RELEASE_DEFERRED(m_backBufferColorMsaa);
+		MTL_RELEASE_DEFERRED_MEMORY(m_backBufferColorMsaa, MemoryType::SwapChain);
+
+		if (0 != m_backBufferMemory)
+		{
+			s_renderMtl->m_memoryUsed[MemoryType::SwapChain] -= m_backBufferMemory;
+			m_backBufferMemory = 0;
+		}
 	}
 
 	uint32_t SwapChainMtl::resize(const SwapChain& _desc)
@@ -6344,7 +6505,18 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				, _desc.width
 				, _desc.height
 				);
-			BX_UNUSED(actualSize);
+
+			if (s_renderMtl->m_hasMaximumDrawableCount
+			&&  s_renderMtl->m_hasCurrentAllocatedSize)
+			{
+				m_backBufferMemory = int64_t(m_metalLayer->maximumDrawableCount() )
+					* int64_t(actualSize.width)
+					* int64_t(actualSize.height)
+					* bimg::getBitsPerPixel(bimg::TextureFormat::Enum(formatColor) )
+					/ 8
+					;
+				s_renderMtl->m_memoryUsed[MemoryType::SwapChain] += m_backBufferMemory;
+			}
 		}
 
 		MTL::TextureDescriptor* desc = newTextureDescriptor();
@@ -6388,6 +6560,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			{
 				desc->setPixelFormat(depthFormat);
 				m_backBufferDepth = s_renderMtl->m_device->newTexture(desc);
+				memoryTrack(m_backBufferDepth, MemoryType::SwapChain);
 			}
 
 			if (MTL::PixelFormatDepth24Unorm_Stencil8 == depthFormat
@@ -6405,6 +6578,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				desc->setPixelFormat(MTL::PixelFormatStencil8);
 
 				m_backBufferStencil = s_renderMtl->m_device->newTexture(desc);
+				memoryTrack(m_backBufferStencil, MemoryType::SwapChain);
 				m_backBufferStencil->setLabel(nsstr("SwapChain BackBuffer Stencil") );
 			}
 		}
@@ -6413,6 +6587,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		{
 			desc->setPixelFormat(m_metalLayer->pixelFormat() );
 			m_backBufferColorMsaa = s_renderMtl->m_device->newTexture(desc);
+			memoryTrack(m_backBufferColorMsaa, MemoryType::SwapChain);
 			m_backBufferColorMsaa->setLabel(nsstr("SwapChain BackBuffer Color MSAA") );
 		}
 
@@ -6534,11 +6709,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		else
 		{
 			const TextureMtl& depthTexture = s_renderMtl->m_textures[m_depthHandle.idx];
-			murmur.add(uint32_t(depthTexture.m_ptr->pixelFormat() ) );
-			murmur.add(NULL != depthTexture.m_ptrStencil
-				? depthTexture.m_ptrStencil->pixelFormat()
-				: MTL::PixelFormatInvalid
-				);
+			murmur.add(uint32_t(depthTexture.getPixelFormat() ) );
+			murmur.add(uint32_t(depthTexture.getStencilPixelFormat() ) );
 		}
 
 		const TextureMtl &firstTexture = s_renderMtl->m_textures[_attachment[0].handle.idx];
@@ -6666,6 +6838,37 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		m_framesSemaphore.post(m_maxFrameLatency);
 	}
 
+	static int64_t memorySize(MTL::Resource* _resource)
+	{
+		return true
+			&& NULL != s_renderMtl
+			&& s_renderMtl->m_hasCurrentAllocatedSize
+			? int64_t(_resource->allocatedSize() )
+			: 0
+			;
+	}
+
+	static void memoryUntrack(MemoryType::Enum _type, int64_t _size)
+	{
+		if (0 != _size)
+		{
+			s_renderMtl->m_memoryUsed[_type] -= _size;
+		}
+	}
+
+	void memoryTrack(MTL::Resource* _resource, MemoryType::Enum _type)
+	{
+		const int64_t size = NULL != _resource
+			? memorySize(_resource)
+			: 0
+			;
+
+		if (0 != size)
+		{
+			s_renderMtl->m_memoryUsed[_type] += size;
+		}
+	}
+
 	void CommandQueueMtl::shutdown()
 	{
 		finish(true);
@@ -6675,6 +6878,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 			for (Release& release : m_release)
 			{
+				memoryUntrack(release.type, release.size);
 				MTL_RELEASE_I(release.ptr);
 			}
 
@@ -6703,6 +6907,22 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		else
 		{
 			_obj->release();
+		}
+	}
+
+	void deferredRelease(MTL::Resource* _resource, MemoryType::Enum _type)
+	{
+		const int64_t size = memorySize(_resource);
+
+		if (NULL != s_renderMtl
+		&&  NULL != s_renderMtl->m_cmd.m_commandQueue)
+		{
+			s_renderMtl->m_cmd.release(_resource, _type, size);
+		}
+		else
+		{
+			memoryUntrack(_type, size);
+			_resource->release();
 		}
 	}
 
@@ -6781,9 +7001,14 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		}
 	}
 
-	void CommandQueueMtl::release(NS::Object* _ptr)
+	void CommandQueueMtl::release(NS::Object* _ptr, MemoryType::Enum _type, int64_t _size)
 	{
-		m_release.add({ _ptr, m_submittedFrames });
+		m_release.add({
+			.ptr   = _ptr,
+			.frame = m_submittedFrames,
+			.size  = _size,
+			.type  = _type,
+		});
 	}
 
 	void CommandQueueMtl::consume()
@@ -6796,6 +7021,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 		for (uint32_t num = m_release.getCount(); numReleased < num && 0 < int32_t(completedFrames - m_release[numReleased].frame); ++numReleased)
 		{
+			memoryUntrack(m_release[numReleased].type, m_release[numReleased].size);
 			MTL_RELEASE_I(m_release[numReleased].ptr);
 		}
 
@@ -7130,12 +7356,13 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 	void OcclusionQueryMTL::postReset()
 	{
-		MTL_RELEASE_DEFERRED(m_buffer);
+		MTL_RELEASE_DEFERRED_MEMORY(m_buffer, MemoryType::Internal);
 	}
 
 	void OcclusionQueryMTL::preReset()
 	{
 		m_buffer = s_renderMtl->m_device->newBuffer(BX_COUNTOF(m_query) * 8, MTL::ResourceCPUCacheModeDefaultCache);
+		memoryTrack(m_buffer, MemoryType::Internal);
 	}
 
 	void OcclusionQueryMTL::begin(MTL::RenderCommandEncoder*& _rce, Frame* _render, OcclusionQueryHandle _handle)
@@ -7197,6 +7424,241 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				query.m_handle.idx = bgfx::kInvalidHandle;
 			}
 		}
+	}
+
+	void TextureMtl::transientInit(const MTL::TextureDescriptor* _desc, uint32_t _idx)
+	{
+		if (NULL == m_transient)
+		{
+			m_transient = BX_NEW_PTR(g_allocatorBlk, TransientTextureMtl);
+			bx::memSet(m_transient, 0, sizeof(TransientTextureMtl) );
+			m_transient->heapOffset = UINT64_MAX;
+		}
+
+		TransientTextureMtl& tt = *m_transient;
+
+		MTL::TextureDescriptor* desc = _desc->copy();
+		desc->setStorageMode(MTL::StorageModePrivate);
+		desc->setCpuCacheMode(MTL::CPUCacheModeDefaultCache);
+
+		const MTL::SizeAndAlign sizeAndAlign = s_renderMtl->m_device->heapTextureSizeAndAlign(desc);
+
+		tt.desc[_idx]   = desc;
+		tt.offset[_idx] = bx::alignUp(tt.size, size_t(sizeAndAlign.align) );
+		tt.size         = tt.offset[_idx] + sizeAndAlign.size;
+		tt.alignment    = bx::max<uint64_t>(tt.alignment, sizeAndAlign.align);
+	}
+
+	void TextureMtl::transientCreate(MTL::Heap* _heap, uint64_t _offset, uint32_t _heapGeneration)
+	{
+		transientRelease();
+
+		TransientTextureMtl& tt = *m_transient;
+		MTL::Texture** ptr[TransientTextureMtl::kNumTextures] = { &m_ptr, &m_ptrMsaa, &m_ptrStencil };
+
+		for (uint32_t ii = 0; ii < TransientTextureMtl::kNumTextures; ++ii)
+		{
+			if (NULL != tt.desc[ii])
+			{
+				*ptr[ii] = _heap->newTexture(tt.desc[ii], _offset + tt.offset[ii]);
+			}
+		}
+
+		if (tt.srgbMutable)
+		{
+			m_ptrAlt = m_ptr->newTextureView(tt.altFormat);
+
+			if (NULL != tt.desc[1])
+			{
+				m_ptrMsaaAlt = m_ptrMsaa->newTextureView(tt.altFormat);
+			}
+		}
+
+		tt.heapOffset     = _offset;
+		tt.heapGeneration = _heapGeneration;
+
+		if ('\0' != tt.name[0])
+		{
+			m_ptr->setLabel(nsstr(tt.name) );
+		}
+	}
+
+	void TextureMtl::transientRelease()
+	{
+		TransientTextureMtl& tt = *m_transient;
+
+		if (UINT64_MAX == tt.heapOffset)
+		{
+			return;
+		}
+
+		for (bx::HashMapT<uint64_t, MTL::Texture*>::Iterator it = m_ptrViews.begin(), itEnd = m_ptrViews.end(); it != itEnd; ++it)
+		{
+			MTL::Texture* view = it.getValue();
+			MTL_RELEASE_DEFERRED(view);
+		}
+
+		m_ptrViews.clear();
+
+		MTL_RELEASE_DEFERRED(m_ptrAlt);
+		MTL_RELEASE_DEFERRED(m_ptr);
+
+		if (NULL != tt.desc[1])
+		{
+			MTL_RELEASE_DEFERRED(m_ptrMsaaAlt);
+			MTL_RELEASE_DEFERRED(m_ptrMsaaStencil);
+			MTL_RELEASE_DEFERRED(m_ptrMsaa);
+		}
+
+		if (NULL != tt.desc[2])
+		{
+			MTL_RELEASE_DEFERRED(m_ptrStencil);
+		}
+
+		tt.heapOffset = UINT64_MAX;
+	}
+
+	static int32_t transientPlaceSizeCompare(const void* _lhs, const void* _rhs)
+	{
+		using TransientPlace = RendererContextMtl::TransientPlace;
+		const TransientPlace& lhs = *(const TransientPlace*)_lhs;
+		const TransientPlace& rhs = *(const TransientPlace*)_rhs;
+
+		if (lhs.size != rhs.size)
+		{
+			return lhs.size > rhs.size ? -1 : 1;
+		}
+
+		return int32_t(lhs.handle) - int32_t(rhs.handle);
+	}
+
+	void RendererContextMtl::transientPlace(const Frame* _render)
+	{
+		m_transientPlaces.clear();
+
+		for (uint32_t ii = 0, num = _render->m_transientLifetimes.getCount(); ii < num; ++ii)
+		{
+			const TransientLifetime& lifetime = _render->m_transientLifetimes[ii];
+			const TextureMtl& texture = m_textures[lifetime.handle];
+
+			if (NULL == texture.m_transient)
+			{
+				continue;
+			}
+
+			m_transientPlaces.add(
+				{
+					.size      = texture.m_transient->size,
+					.alignment = texture.m_transient->alignment,
+					.offset    = 0,
+					.handle    = lifetime.handle,
+					.first     = lifetime.first,
+					.last      = lifetime.last,
+				});
+		}
+
+		const uint32_t numPlaces = m_transientPlaces.getCount();
+		bx::quickSort(m_transientPlaces.getPtr(), numPlaces, sizeof(TransientPlace), transientPlaceSizeCompare);
+
+		uint64_t heapSize = 0;
+		m_transientUsed   = 0;
+
+		for (uint32_t ii = 0; ii < numPlaces; ++ii)
+		{
+			TransientPlace& at = m_transientPlaces[ii];
+
+			for (bool moved = true; moved;)
+			{
+				moved = false;
+
+				for (uint32_t jj = 0; jj < ii; ++jj)
+				{
+					const TransientPlace& placed = m_transientPlaces[jj];
+
+					if (true
+					&&  at.first      <= placed.last
+					&&  placed.first  <= at.last
+					&&  at.offset     <  placed.offset + placed.size
+					&&  placed.offset <  at.offset + at.size)
+					{
+						at.offset = bx::alignUp(placed.offset + placed.size, size_t(at.alignment) );
+						moved     = true;
+					}
+				}
+			}
+
+			heapSize = bx::max(heapSize, uint64_t(bx::alignUp(at.offset + at.size, size_t(at.alignment) ) ) );
+			m_transientUsed += int64_t(bx::alignUp(at.size, size_t(at.alignment) ) );
+		}
+
+		m_transientNeeded = int64_t(heapSize);
+
+		const bool oversized = true
+			&& 0 != m_transientKeepFrames
+			&& 2*heapSize < m_transientHeapSize
+			;
+
+		m_transientOversized = oversized ? m_transientOversized + 1 : 0;
+
+		if (heapSize > m_transientHeapSize
+		||  m_transientOversized > m_transientKeepFrames)
+		{
+			transientHeapCreate(heapSize);
+			m_transientOversized = 0;
+		}
+
+		for (uint32_t ii = 0; ii < numPlaces; ++ii)
+		{
+			const TransientPlace& place = m_transientPlaces[ii];
+			TextureMtl& texture = m_textures[place.handle];
+			const TransientTextureMtl& tt = *texture.m_transient;
+
+			if (tt.heapGeneration != m_transientGeneration
+			||  tt.heapOffset     != place.offset)
+			{
+				texture.transientCreate(m_transientHeap, place.offset, m_transientGeneration);
+				m_transientPlaced.set(place.handle, true);
+			}
+		}
+	}
+
+	void RendererContextMtl::transientHeapCreate(uint64_t _size)
+	{
+		for (uint32_t handle : m_transientPlaced)
+		{
+			m_textures[uint16_t(handle)].transientRelease();
+		}
+
+		m_transientPlaced.clear(true);
+
+		if (NULL != m_transientHeap)
+		{
+			m_memoryUsed[MemoryType::RenderTarget] -= int64_t(m_transientHeapSize);
+			MTL_RELEASE_DEFERRED(m_transientHeap);
+		}
+
+		m_transientHeapSize = 0;
+		++m_transientGeneration;
+
+		if (0 == _size)
+		{
+			return;
+		}
+
+		MTL::HeapDescriptor* desc = MTL::HeapDescriptor::alloc()->init();
+		desc->setType(MTL::HeapTypePlacement);
+		desc->setStorageMode(MTL::StorageModePrivate);
+		desc->setCpuCacheMode(MTL::CPUCacheModeDefaultCache);
+		desc->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
+		desc->setSize(bx::alignUp(_size, size_t(1<<20) ) );
+
+		m_transientHeap = m_device->newHeap(desc);
+		BGFX_FATAL(NULL != m_transientHeap, Fatal::UnableToCreateTexture, "Failed to create the transient texture heap (%" PRIu64 " bytes).", uint64_t(desc->size() ) );
+
+		m_transientHeapSize = desc->size();
+		m_memoryUsed[MemoryType::RenderTarget] += int64_t(m_transientHeapSize);
+
+		MTL_RELEASE(desc, 0);
 	}
 
 	void RendererContextMtl::submitBlit(BlitState& _bs, uint16_t _view)
@@ -7347,6 +7809,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 					const uint32_t size       = rowPitch * numBlocksY;
 
 					MTL::Buffer* staging = m_device->newBuffer(size, MTL::ResourceStorageModePrivate);
+					memoryTrack(staging, MemoryType::Staging);
 
 					m_blitCommandEncoder->copyFromTexture(
 						  src.m_ptr
@@ -7377,7 +7840,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 						, MTL::Origin::Make(blit.m_dstX, blit.m_dstY, 0)
 						);
 
-					MTL_RELEASE_DEFERRED(staging);
+					MTL_RELEASE_DEFERRED_MEMORY(staging, MemoryType::Staging);
 				}
 				else
 				{
@@ -7533,7 +7996,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				&& (swapChain->m_screenshotTarget->width()  != width
 				||  swapChain->m_screenshotTarget->height() != height) )
 				{
-					MTL_RELEASE_DEFERRED(swapChain->m_screenshotTarget);
+					MTL_RELEASE_DEFERRED_MEMORY(swapChain->m_screenshotTarget, MemoryType::Staging);
 				}
 
 				if (NULL == swapChain->m_screenshotTarget)
@@ -7564,12 +8027,13 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 					}
 
 					swapChain->m_screenshotTarget = m_device->newTexture(desc);
+					memoryTrack(swapChain->m_screenshotTarget, MemoryType::Staging);
 					MTL_RELEASE(desc, 0);
 				}
 			}
 			else
 			{
-				MTL_RELEASE_DEFERRED(swapChain->m_screenshotTarget);
+				MTL_RELEASE_DEFERRED_MEMORY(swapChain->m_screenshotTarget, MemoryType::Staging);
 			}
 		}
 
@@ -7680,6 +8144,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		{
 			viewState.m_rect = _render->view(0).m_rect;
 			int32_t numItems = _render->m_numRenderItems;
+
+			transientPlace(_render);
 
 			for (int32_t item = 0; item < numItems;)
 			{
@@ -8891,6 +9357,17 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			? int64_t(m_device->currentAllocatedSize() )
 			: -INT64_MAX
 			;
+
+		if (m_hasCurrentAllocatedSize)
+		{
+			bx::memCopy(perfStats.memoryUsed, m_memoryUsed, sizeof(perfStats.memoryUsed) );
+		}
+
+		if (m_transientAliasing)
+		{
+			perfStats.transientTextureMemoryUsed    = m_transientUsed;
+			perfStats.transientTextureMemoryAliased = m_transientNeeded;
+		}
 
 		const bool backbufferInUse = false
 			||  NULL != m_renderCommandEncoder

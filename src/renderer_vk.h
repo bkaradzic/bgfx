@@ -394,6 +394,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 			, memoryTypeIndex(0)
 			, blockIdx(kDedicated)
 			, slabIdx(0)
+			, memoryType(MemoryType::Internal)
 			, data(NULL)
 		{
 		}
@@ -404,6 +405,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		int32_t memoryTypeIndex;
 		uint32_t blockIdx;
 		uint16_t slabIdx;
+		MemoryType::Enum memoryType;
 		uint8_t* data;
 	};
 
@@ -443,7 +445,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		MemoryAllocatorVK();
 
 		void shutdown();
-		VkResult alloc(const VkMemoryRequirements& _requirements, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind, DeviceMemoryAllocationVK* _alloc);
+		VkResult alloc(const VkMemoryRequirements& _requirements, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind, MemoryType::Enum _type, DeviceMemoryAllocationVK* _alloc);
 		void free(const DeviceMemoryAllocationVK& _alloc);
 
 		VkResult addSlab(Allocator& _allocator, uint32_t _size, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind);
@@ -503,7 +505,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		{
 		}
 
-		void create(uint32_t _size, uint32_t _count, VkBufferUsageFlags _usage, uint32_t align);
+		void create(uint32_t _size, uint32_t _count, VkBufferUsageFlags _usage, uint32_t align, MemoryType::Enum _type);
 		void createUniform(uint32_t _size, uint32_t _count);
 		void createStaging(uint32_t _size);
 		void destroy();
@@ -807,6 +809,25 @@ VK_DESTROY_FUNC(DescriptorSet);
 
 	struct VideoDecoderVK;
 
+	struct TransientTextureVK
+	{
+		static constexpr uint32_t kMaxName = 64;
+
+		VkImageCreateInfo ici;
+		VkImageCreateInfo resolveIci;
+		uint64_t          size;
+		uint64_t          alignment;
+		uint64_t          resolveOffset;
+		uint64_t          offset;
+		uint32_t          memoryTypeBits;
+		uint32_t          heapGeneration;
+		uint32_t          activeFrame;
+		uint16_t          last;
+		bool              hasResolve;
+		bool              bound;
+		char              name[kMaxName];
+	};
+
 	struct TextureVK
 	{
 		TextureVK()
@@ -822,6 +843,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 			, m_singleMsaaDeviceMem()
 			, m_currentSingleMsaaImageLayout(VK_IMAGE_LAYOUT_UNDEFINED)
 			, m_videoDecoder(NULL)
+			, m_transient(NULL)
 		{
 		}
 
@@ -837,6 +859,12 @@ VK_DESTROY_FUNC(DescriptorSet);
 
 		void copyBufferToTexture(VkCommandBuffer _commandBuffer, VkBuffer _stagingBuffer, uint32_t _bufferImageCopyCount, VkBufferImageCopy* _bufferImageCopy);
 		void setState(VkCommandBuffer _commandBuffer, VkImageLayout _newImageLayout, bool _singleMsaaImage = false);
+
+		void transientInit(const VkImageCreateInfo& _ici, const VkMemoryRequirements& _requirements);
+		void transientInitResolve(const VkImageCreateInfo& _ici, const VkMemoryRequirements& _requirements);
+		void transientBind(VkDeviceMemory _memory, uint64_t _offset, uint32_t _heapGeneration);
+		void transientUnbind();
+		void transientFallback();
 
 		VkResult createView(uint32_t _layer, uint32_t _numLayers, uint32_t _mip, uint32_t _numMips, VkImageViewType _type, VkImageAspectFlags _aspectMask, bool _renderTarget, ::VkImageView* _view, VkFormat _format = VK_FORMAT_UNDEFINED, bool _msaa = false) const;
 
@@ -874,9 +902,10 @@ VK_DESTROY_FUNC(DescriptorSet);
 
 		ReadbackVK m_readback;
 		VideoDecoderVK* m_videoDecoder;
+		TransientTextureVK* m_transient;
 
 	private:
-		VkResult createImages(VkCommandBuffer _commandBuffer, uint64_t _external = 0);
+		VkResult createImages(VkCommandBuffer _commandBuffer, MemoryType::Enum _memoryType, uint64_t _external = 0);
 		static VkImageAspectFlags getAspectMask(VkFormat _format);
 	};
 
@@ -890,6 +919,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 			, m_presentModeSwitch(false)
 			, m_surface(VK_NULL_HANDLE)
 			, m_swapChain(VK_NULL_HANDLE)
+			, m_backBufferMemory(0)
 			, m_backBufferColorIdx(0)
 			, m_lastImageRenderedSemaphore(VK_NULL_HANDLE)
 			, m_lastImageAcquiredSemaphore(VK_NULL_HANDLE)
@@ -951,6 +981,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		VkSurfaceKHR   m_surface;
 		VkSwapchainKHR m_swapChain;
 		uint32_t       m_numSwapChainImages;
+		int64_t        m_backBufferMemory;
 		VkImageLayout  m_backBufferColorImageLayout[kMaxBackBuffers];
 		VkImage        m_backBufferColorImage[kMaxBackBuffers];
 		VkImageView    m_backBufferColorImageView[kMaxBackBuffers];

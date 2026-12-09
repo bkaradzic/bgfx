@@ -747,32 +747,35 @@ constdef CapsFlags : inline ulong
 	// Multiple windows are supported.
 	SWAPCHAIN              = 0x0000000000004000,
 
+	// Transient textures whose uses don't overlap share memory.
+	TEXTUREALIASING        = 0x0000000000008000,
+
 	// Cubemap texture array is supported.
-	TEXTURECUBEARRAY       = 0x0000000000008000,
+	TEXTURECUBEARRAY       = 0x0000000000010000,
 
 	// CPU direct access to GPU texture memory.
-	TEXTUREDIRECTACCESS    = 0x0000000000010000,
+	TEXTUREDIRECTACCESS    = 0x0000000000020000,
 
 	// External texture is supported.
-	TEXTUREEXTERNAL        = 0x0000000000020000,
+	TEXTUREEXTERNAL        = 0x0000000000040000,
 
 	// External shared texture is supported.
-	TEXTUREEXTERNALSHARED  = 0x0000000000040000,
+	TEXTUREEXTERNALSHARED  = 0x0000000000080000,
 
 	// Transparent back buffer supported.
-	TRANSPARENTBACKBUFFER  = 0x0000000000080000,
+	TRANSPARENTBACKBUFFER  = 0x0000000000100000,
 
 	// Variable Rate Shading
-	VARIABLERATESHADING    = 0x0000000000100000,
+	VARIABLERATESHADING    = 0x0000000000200000,
 
 	// Vertex attribute 10_10_10_2 is supported.
-	VERTEXATTRIBUINT10     = 0x0000000000200000,
+	VERTEXATTRIBUINT10     = 0x0000000000400000,
 
 	// Hardware video decode is supported.
-	VIDEODECODE            = 0x0000000000400000,
+	VIDEODECODE            = 0x0000000000800000,
 
 	// Viewport layer is available in vertex shader.
-	VIEWPORTLAYERARRAY     = 0x0000000000800000,
+	VIEWPORTLAYERARRAY     = 0x0000000001000000,
 }
 
 constdef CapsFormatFlags : inline uint
@@ -1699,6 +1702,32 @@ enum ViewStatsType : uint
 	COUNT
 }
 
+enum MemoryType : uint
+{
+	// Textures, not render targets.
+	TEXTURE,
+
+	// Render target and depth stencil textures, their samples and resolved copies.
+	RENDERTARGET,
+
+	// Vertex, index, dynamic, compute, indirect and transient buffers.
+	BUFFER,
+
+	// Uniform (constant) buffers.
+	UNIFORMBUFFER,
+
+	// Upload and read back memory.
+	STAGING,
+
+	// Swap chains' back buffers.
+	SWAPCHAIN,
+
+	// Descriptor heaps, query heaps, scratch, allocators' free and cached memory, and other renderer internals.
+	INTERNAL,
+
+	COUNT
+}
+
 enum ShadingRate : uint
 {
 	// 1x1
@@ -2002,6 +2031,13 @@ struct InitLimits
 	// Minimum view and frame uniform cache size. This is a reservation,
 	// the cache grows on demand.
 	uint minUniformCacheSize;
+	// Number of frames a transient texture or frame buffer
+	// (`bgfx::allocTransientTexture2D`, `bgfx::allocTransientFrameBuffer`)
+	// no frame allocates is kept, to be allocated again, before it's
+	// destroyed. Set to 0 to keep them for the lifetime of the context.
+	// Other values under `BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES` (16) are
+	// raised to it.
+	uint numTransientKeepFrames;
 }
 
 // Initialization parameters used by `bgfx::init`.
@@ -2445,6 +2481,20 @@ struct Stats
 	char numEncoders;
 	// Array of encoder stats.
 	EncoderStats* encoderStats;
+	// The frame's transient textures' memory
+	// (`bgfx::allocTransientTexture2D`, 3D, Cube), each its own:
+	// the renderer's sizes where it aliases them
+	// (`BGFX_CAPS_TEXTURE_ALIASING`), else an estimate.
+	long transientTextureMemoryUsed;
+	// The frame's transient textures' memory placed by their
+	// lifetimes (their first use to their last, in the views'
+	// order), sharing it where they don't overlap: the memory
+	// the renderer needed where it aliases them, else an estimate.
+	long transientTextureMemoryAliased;
+	// GPU memory allocated, by type (`bgfx::MemoryType`): what the
+	// renderer allocated where it reports it, else an estimate
+	// (textures and render targets) or -INT64_MAX (not reported).
+	long[7] memoryUsed;
 }
 
 // Vertex layout.
@@ -3039,6 +3089,17 @@ extern fn TextureHandle create_texture_2d(ushort _width, ushort _height, bool _h
 // _flags : `Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. Default texture sampling mode is linear, and wrap mode is repeat. - `BGFX_SAMPLER_[U/V/W]_[MIRROR/CLAMP]` - Mirror or clamp to edge wrap   mode. - `BGFX_SAMPLER_[MIN/MAG/MIP]_[POINT/ANISOTROPIC]` - Point or anisotropic   sampling.`
 extern fn TextureHandle create_texture_2d_scaled(BackbufferRatio _ratio, bool _hasMips, ushort _numLayers, TextureFormat _format, ulong _flags) @cname("bgfx_create_texture_2d_scaled");
 
+// Allocate transient 2D texture. It's valid until `bgfx::frame` is called, and freed by
+// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+// of it (clear, blit, compute write).
+// _width : `Width.`
+// _height : `Height.`
+// _hasMips : `Indicates that texture contains full mip-map chain.`
+// _numLayers : `Number of layers in texture array.`
+// _format : `Texture format. See: `TextureFormat::Enum`.`
+// _flags : `Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.`
+extern fn TextureHandle alloc_transient_texture_2d(ushort _width, ushort _height, bool _hasMips, ushort _numLayers, TextureFormat _format, ulong _flags) @cname("bgfx_alloc_transient_texture_2d");
+
 // Create 3D texture.
 // _width : `Width.`
 // _height : `Height.`
@@ -3050,6 +3111,17 @@ extern fn TextureHandle create_texture_2d_scaled(BackbufferRatio _ratio, bool _h
 // _external : `Native API pointer to texture.`
 extern fn TextureHandle create_texture_3d(ushort _width, ushort _height, ushort _depth, bool _hasMips, TextureFormat _format, ulong _flags, Memory* _mem, ulong _external) @cname("bgfx_create_texture_3d");
 
+// Allocate transient 3D texture. It's valid until `bgfx::frame` is called, and freed by
+// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+// of it (clear, blit, compute write).
+// _width : `Width.`
+// _height : `Height.`
+// _depth : `Depth.`
+// _hasMips : `Indicates that texture contains full mip-map chain.`
+// _format : `Texture format. See: `TextureFormat::Enum`.`
+// _flags : `Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.`
+extern fn TextureHandle alloc_transient_texture_3d(ushort _width, ushort _height, ushort _depth, bool _hasMips, TextureFormat _format, ulong _flags) @cname("bgfx_alloc_transient_texture_3d");
+
 // Create Cube texture.
 // _size : `Cube side size.`
 // _hasMips : `Indicates that texture contains full mip-map chain. Ignored when `BGFX_TEXTURE_MIP_COUNT` is set in _flags.`
@@ -3059,6 +3131,16 @@ extern fn TextureHandle create_texture_3d(ushort _width, ushort _height, ushort 
 // _mem : `Texture data. If `_mem` is non-NULL, created texture will be immutable. If `_mem` is NULL content of the texture is uninitialized. When `_numLayers` is more than`
 // _external : `Native API pointer to texture.`
 extern fn TextureHandle create_texture_cube(ushort _size, bool _hasMips, ushort _numLayers, TextureFormat _format, ulong _flags, Memory* _mem, ulong _external) @cname("bgfx_create_texture_cube");
+
+// Allocate transient cube texture. It's valid until `bgfx::frame` is called, and freed by
+// bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+// of it (clear, blit, compute write).
+// _size : `Cube side size.`
+// _hasMips : `Indicates that texture contains full mip-map chain.`
+// _numLayers : `Number of layers in texture array.`
+// _format : `Texture format. See: `TextureFormat::Enum`.`
+// _flags : `Texture creation (see `BGFX_TEXTURE_*`.), and sampler (see `BGFX_SAMPLER_*`) flags. One of `BGFX_TEXTURE_RT*`, `BGFX_TEXTURE_COMPUTE_WRITE` or `BGFX_TEXTURE_BLIT_DST` is required, `BGFX_TEXTURE_READ_BACK` is not allowed.`
+extern fn TextureHandle alloc_transient_texture_cube(ushort _size, bool _hasMips, ushort _numLayers, TextureFormat _format, ulong _flags) @cname("bgfx_alloc_transient_texture_cube");
 
 // Update 2D texture.
 // 
@@ -3177,6 +3259,22 @@ extern fn FrameBufferHandle create_frame_buffer_from_handles(char _num, TextureH
 // _attachment : `Attachment texture info. See: `bgfx::Attachment`.`
 // _destroyTexture : `If true, textures will be destroyed when frame buffer is destroyed.`
 extern fn FrameBufferHandle create_frame_buffer_from_attachment(char _num, Attachment* _attachment, bool _destroyTexture) @cname("bgfx_create_frame_buffer_from_attachment");
+
+// Allocate transient MRT frame buffer from texture handles (simple). It's valid until
+// `bgfx::frame` is called, and freed by bgfx (never destroyed). Attachments can be
+// transient textures (`bgfx::allocTransientTexture2D`) allocated this frame, or textures;
+// textures are never destroyed with it.
+// _num : `Number of texture handles.`
+// _handles : `Texture attachments.`
+extern fn FrameBufferHandle alloc_transient_frame_buffer_from_handles(char _num, TextureHandle* _handles) @cname("bgfx_alloc_transient_frame_buffer_from_handles");
+
+// Allocate transient MRT frame buffer from texture handles with specific layer and mip
+// level. It's valid until `bgfx::frame` is called, and freed by bgfx (never destroyed).
+// Attachments can be transient textures (`bgfx::allocTransientTexture2D`) allocated this
+// frame, or textures; textures are never destroyed with it.
+// _num : `Number of attachments.`
+// _attachment : `Attachment texture info. See: `bgfx::Attachment`.`
+extern fn FrameBufferHandle alloc_transient_frame_buffer_from_attachment(char _num, Attachment* _attachment) @cname("bgfx_alloc_transient_frame_buffer_from_attachment");
 
 // Create a frame buffer for a window, from a full swap chain description.
 // 

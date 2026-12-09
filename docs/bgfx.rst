@@ -177,6 +177,7 @@ Individual capability flags.
 .. doxygendefine:: BGFX_CAPS_RENDERER_MULTITHREADED
 .. doxygendefine:: BGFX_CAPS_SHADER_F16
 .. doxygendefine:: BGFX_CAPS_SWAP_CHAIN
+.. doxygendefine:: BGFX_CAPS_TEXTURE_ALIASING
 .. doxygendefine:: BGFX_CAPS_TEXTURE_CUBE_ARRAY
 .. doxygendefine:: BGFX_CAPS_TEXTURE_DIRECT_ACCESS
 .. doxygendefine:: BGFX_CAPS_TEXTURE_EXTERNAL
@@ -193,6 +194,9 @@ Statistics
 Per-frame rendering statistics.
 
 .. doxygenstruct:: bgfx::ViewStatsType
+    :members:
+
+.. doxygenstruct:: bgfx::MemoryType
     :members:
 
 .. doxygenstruct:: bgfx::ViewStats
@@ -664,8 +668,11 @@ Textures
 .. doxygenfunction:: bgfx::createTexture
 .. doxygenfunction:: bgfx::createTexture2D(uint16_t _width, uint16_t _height, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags = BGFX_TEXTURE_NONE|BGFX_SAMPLER_NONE, const Memory* _mem = NULL, uint64_t _external = 0)
 .. doxygenfunction:: bgfx::createTexture2D(BackbufferRatio::Enum _ratio, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags = BGFX_TEXTURE_NONE|BGFX_SAMPLER_NONE)
+.. doxygenfunction:: bgfx::allocTransientTexture2D
 .. doxygenfunction:: bgfx::createTexture3D
+.. doxygenfunction:: bgfx::allocTransientTexture3D
 .. doxygenfunction:: bgfx::createTextureCube
+.. doxygenfunction:: bgfx::allocTransientTextureCube
 .. doxygenfunction:: bgfx::updateTexture2D
 .. doxygenfunction:: bgfx::updateTexture3D
 .. doxygenfunction:: bgfx::updateTextureCube
@@ -685,6 +692,8 @@ Frame Buffers
 .. doxygenfunction:: bgfx::createFrameBuffer(BackbufferRatio::Enum _ratio, TextureFormat::Enum _format, uint64_t _textureFlags = BGFX_SAMPLER_U_CLAMP|BGFX_SAMPLER_V_CLAMP)
 .. doxygenfunction:: bgfx::createFrameBuffer(uint8_t _num, const TextureHandle* _handles, bool _destroyTexture)
 .. doxygenfunction:: bgfx::createFrameBuffer(uint8_t _num, const Attachment* _attachment, bool _destroyTexture)
+.. doxygenfunction:: bgfx::allocTransientFrameBuffer(uint8_t _num, const TextureHandle* _handles)
+.. doxygenfunction:: bgfx::allocTransientFrameBuffer(uint8_t _num, const Attachment* _attachment)
 .. doxygenfunction:: bgfx::setName(FrameBufferHandle _handle, const char* _name, int32_t _len = INT32_MAX)
 .. doxygenfunction:: bgfx::getTexture
 .. doxygenfunction:: bgfx::destroy(FrameBufferHandle _handle)

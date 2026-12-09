@@ -191,10 +191,16 @@ public final class Bgfx {
 		"bgfx_create_texture_2d", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
 	static final MethodHandle MH_CREATE_TEXTURE_2D_SCALED = downcall(
 		"bgfx_create_texture_2d_scaled", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_INT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
+	static final MethodHandle MH_ALLOC_TRANSIENT_TEXTURE_2D = downcall(
+		"bgfx_alloc_transient_texture_2d", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
 	static final MethodHandle MH_CREATE_TEXTURE_3D = downcall(
 		"bgfx_create_texture_3d", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
+	static final MethodHandle MH_ALLOC_TRANSIENT_TEXTURE_3D = downcall(
+		"bgfx_alloc_transient_texture_3d", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
 	static final MethodHandle MH_CREATE_TEXTURE_CUBE = downcall(
 		"bgfx_create_texture_cube", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
+	static final MethodHandle MH_ALLOC_TRANSIENT_TEXTURE_CUBE = downcall(
+		"bgfx_alloc_transient_texture_cube", FunctionDescriptor.of(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
 	static final MethodHandle MH_UPDATE_TEXTURE_2D = downcall(
 		"bgfx_update_texture_2d", FunctionDescriptor.ofVoid(TextureHandle.LAYOUT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_BYTE, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.JAVA_SHORT, ValueLayout.ADDRESS, ValueLayout.JAVA_SHORT));
 	static final MethodHandle MH_UPDATE_TEXTURE_3D = downcall(
@@ -219,6 +225,10 @@ public final class Bgfx {
 		"bgfx_create_frame_buffer_from_handles", FunctionDescriptor.of(FrameBufferHandle.LAYOUT, ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS, ValueLayout.JAVA_BOOLEAN));
 	static final MethodHandle MH_CREATE_FRAME_BUFFER_FROM_ATTACHMENT = downcall(
 		"bgfx_create_frame_buffer_from_attachment", FunctionDescriptor.of(FrameBufferHandle.LAYOUT, ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS, ValueLayout.JAVA_BOOLEAN));
+	static final MethodHandle MH_ALLOC_TRANSIENT_FRAME_BUFFER_FROM_HANDLES = downcall(
+		"bgfx_alloc_transient_frame_buffer_from_handles", FunctionDescriptor.of(FrameBufferHandle.LAYOUT, ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS));
+	static final MethodHandle MH_ALLOC_TRANSIENT_FRAME_BUFFER_FROM_ATTACHMENT = downcall(
+		"bgfx_alloc_transient_frame_buffer_from_attachment", FunctionDescriptor.of(FrameBufferHandle.LAYOUT, ValueLayout.JAVA_BYTE, ValueLayout.ADDRESS));
 	static final MethodHandle MH_CREATE_FRAME_BUFFER_FROM_SWAP_CHAIN = downcall(
 		"bgfx_create_frame_buffer_from_swap_chain", FunctionDescriptor.of(FrameBufferHandle.LAYOUT, ValueLayout.ADDRESS));
 	static final MethodHandle MH_UPDATE_SWAP_CHAIN = downcall(
@@ -1547,6 +1557,28 @@ public final class Bgfx {
 	}
 
 	/**
+	 * Allocate transient 2D texture. It's valid until {@code frame} is called, and freed by
+	 * bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+	 * of it (clear, blit, compute write).
+	 * @param _width Width.
+	 * @param _height Height.
+	 * @param _hasMips Indicates that texture contains full mip-map chain.
+	 * @param _numLayers Number of layers in texture array.
+	 * @param _format Texture format. See: {@code TextureFormat}.
+	 * @param _flags Texture creation (see {@code BGFX_TEXTURE_*}.), and sampler (see {@code BGFX_SAMPLER_*}) flags. One of {@code BGFX_TEXTURE_RT*}, {@code BGFX_TEXTURE_COMPUTE_WRITE} or {@code BGFX_TEXTURE_BLIT_DST} is required, {@code BGFX_TEXTURE_READ_BACK} is not allowed.
+	 * @return Texture handle, or invalid handle when no texture handle is available.
+	 */
+	public static TextureHandle allocTransientTexture2D(@Unsigned short _width, @Unsigned short _height, boolean _hasMips, @Unsigned short _numLayers, TextureFormat _format, @Unsigned long _flags) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return TextureHandle.read((MemorySegment) MH_ALLOC_TRANSIENT_TEXTURE_2D.invokeExact((SegmentAllocator) arena, _width, _height, _hasMips, _numLayers, _format.ordinal(), _flags));
+			}
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
 	 * Create 3D texture.
 	 * @param _width Width.
 	 * @param _height Height.
@@ -1569,6 +1601,28 @@ public final class Bgfx {
 	}
 
 	/**
+	 * Allocate transient 3D texture. It's valid until {@code frame} is called, and freed by
+	 * bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+	 * of it (clear, blit, compute write).
+	 * @param _width Width.
+	 * @param _height Height.
+	 * @param _depth Depth.
+	 * @param _hasMips Indicates that texture contains full mip-map chain.
+	 * @param _format Texture format. See: {@code TextureFormat}.
+	 * @param _flags Texture creation (see {@code BGFX_TEXTURE_*}.), and sampler (see {@code BGFX_SAMPLER_*}) flags. One of {@code BGFX_TEXTURE_RT*}, {@code BGFX_TEXTURE_COMPUTE_WRITE} or {@code BGFX_TEXTURE_BLIT_DST} is required, {@code BGFX_TEXTURE_READ_BACK} is not allowed.
+	 * @return Texture handle, or invalid handle when no texture handle is available.
+	 */
+	public static TextureHandle allocTransientTexture3D(@Unsigned short _width, @Unsigned short _height, @Unsigned short _depth, boolean _hasMips, TextureFormat _format, @Unsigned long _flags) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return TextureHandle.read((MemorySegment) MH_ALLOC_TRANSIENT_TEXTURE_3D.invokeExact((SegmentAllocator) arena, _width, _height, _depth, _hasMips, _format.ordinal(), _flags));
+			}
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
 	 * Create Cube texture.
 	 * @param _size Cube side size.
 	 * @param _hasMips Indicates that texture contains full mip-map chain. Ignored when {@code BGFX_TEXTURE_MIP_COUNT} is set in _flags.
@@ -1583,6 +1637,27 @@ public final class Bgfx {
 		try {
 			try (Arena arena = Arena.ofConfined()) {
 				return TextureHandle.read((MemorySegment) MH_CREATE_TEXTURE_CUBE.invokeExact((SegmentAllocator) arena, _size, _hasMips, _numLayers, _format.ordinal(), _flags, address(_mem), _external));
+			}
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
+	 * Allocate transient cube texture. It's valid until {@code frame} is called, and freed by
+	 * bgfx (never destroyed). Its content is undefined: the frame's first use must write all
+	 * of it (clear, blit, compute write).
+	 * @param _size Cube side size.
+	 * @param _hasMips Indicates that texture contains full mip-map chain.
+	 * @param _numLayers Number of layers in texture array.
+	 * @param _format Texture format. See: {@code TextureFormat}.
+	 * @param _flags Texture creation (see {@code BGFX_TEXTURE_*}.), and sampler (see {@code BGFX_SAMPLER_*}) flags. One of {@code BGFX_TEXTURE_RT*}, {@code BGFX_TEXTURE_COMPUTE_WRITE} or {@code BGFX_TEXTURE_BLIT_DST} is required, {@code BGFX_TEXTURE_READ_BACK} is not allowed.
+	 * @return Texture handle, or invalid handle when no texture handle is available.
+	 */
+	public static TextureHandle allocTransientTextureCube(@Unsigned short _size, boolean _hasMips, @Unsigned short _numLayers, TextureFormat _format, @Unsigned long _flags) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return TextureHandle.read((MemorySegment) MH_ALLOC_TRANSIENT_TEXTURE_CUBE.invokeExact((SegmentAllocator) arena, _size, _hasMips, _numLayers, _format.ordinal(), _flags));
 			}
 		} catch (Throwable ex) {
 			throw invocationFailure(ex);
@@ -1819,6 +1894,44 @@ public final class Bgfx {
 		try {
 			try (Arena arena = Arena.ofConfined()) {
 				return FrameBufferHandle.read((MemorySegment) MH_CREATE_FRAME_BUFFER_FROM_ATTACHMENT.invokeExact((SegmentAllocator) arena, _num, address(_attachment), _destroyTexture));
+			}
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
+	 * Allocate transient MRT frame buffer from texture handles (simple). It's valid until
+	 * {@code frame} is called, and freed by bgfx (never destroyed). Attachments can be
+	 * transient textures ({@code allocTransientTexture2D}) allocated this frame, or textures;
+	 * textures are never destroyed with it.
+	 * @param _num Number of texture handles.
+	 * @param _handles Texture attachments.
+	 * @return Frame buffer handle, or invalid handle when no frame buffer handle is available.
+	 */
+	public static FrameBufferHandle allocTransientFrameBufferFromHandles(@Unsigned byte _num, MemorySegment _handles) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return FrameBufferHandle.read((MemorySegment) MH_ALLOC_TRANSIENT_FRAME_BUFFER_FROM_HANDLES.invokeExact((SegmentAllocator) arena, _num, address(_handles)));
+			}
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
+	 * Allocate transient MRT frame buffer from texture handles with specific layer and mip
+	 * level. It's valid until {@code frame} is called, and freed by bgfx (never destroyed).
+	 * Attachments can be transient textures ({@code allocTransientTexture2D}) allocated this
+	 * frame, or textures; textures are never destroyed with it.
+	 * @param _num Number of attachments.
+	 * @param _attachment Attachment texture info. See: {@code Attachment}.
+	 * @return Frame buffer handle, or invalid handle when no frame buffer handle is available.
+	 */
+	public static FrameBufferHandle allocTransientFrameBufferFromAttachment(@Unsigned byte _num, Attachment _attachment) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return FrameBufferHandle.read((MemorySegment) MH_ALLOC_TRANSIENT_FRAME_BUFFER_FROM_ATTACHMENT.invokeExact((SegmentAllocator) arena, _num, address(_attachment)));
 			}
 		} catch (Throwable ex) {
 			throw invocationFailure(ex);
@@ -4971,49 +5084,54 @@ public final class Bgfx {
 		public static final long SwapChain = 0x0000000000004000L;
 
 		/**
+		 * Transient textures whose uses don't overlap share memory.
+		 */
+		public static final long TextureAliasing = 0x0000000000008000L;
+
+		/**
 		 * Cubemap texture array is supported.
 		 */
-		public static final long TextureCubeArray = 0x0000000000008000L;
+		public static final long TextureCubeArray = 0x0000000000010000L;
 
 		/**
 		 * CPU direct access to GPU texture memory.
 		 */
-		public static final long TextureDirectAccess = 0x0000000000010000L;
+		public static final long TextureDirectAccess = 0x0000000000020000L;
 
 		/**
 		 * External texture is supported.
 		 */
-		public static final long TextureExternal = 0x0000000000020000L;
+		public static final long TextureExternal = 0x0000000000040000L;
 
 		/**
 		 * External shared texture is supported.
 		 */
-		public static final long TextureExternalShared = 0x0000000000040000L;
+		public static final long TextureExternalShared = 0x0000000000080000L;
 
 		/**
 		 * Transparent back buffer supported.
 		 */
-		public static final long TransparentBackbuffer = 0x0000000000080000L;
+		public static final long TransparentBackbuffer = 0x0000000000100000L;
 
 		/**
 		 * Variable Rate Shading
 		 */
-		public static final long VariableRateShading = 0x0000000000100000L;
+		public static final long VariableRateShading = 0x0000000000200000L;
 
 		/**
 		 * Vertex attribute 10_10_10_2 is supported.
 		 */
-		public static final long VertexAttribUint10 = 0x0000000000200000L;
+		public static final long VertexAttribUint10 = 0x0000000000400000L;
 
 		/**
 		 * Hardware video decode is supported.
 		 */
-		public static final long VideoDecode = 0x0000000000400000L;
+		public static final long VideoDecode = 0x0000000000800000L;
 
 		/**
 		 * Viewport layer is available in vertex shader.
 		 */
-		public static final long ViewportLayerArray = 0x0000000000800000L;
+		public static final long ViewportLayerArray = 0x0000000001000000L;
 	}
 
 	/**
@@ -6795,6 +6913,64 @@ public final class Bgfx {
 				return VALUES[value];
 			}
 			throw new IllegalArgumentException("Unknown ViewStatsType value: " + value);
+		}
+	}
+
+	/**
+	 * GPU memory types ({@code Stats.memoryUsed}):
+	 */
+	@NullMarked
+	public enum MemoryType {
+		/**
+		 * Textures, not render targets.
+		 */
+		TEXTURE,
+		/**
+		 * Render target and depth stencil textures, their samples and resolved copies.
+		 */
+		RENDERTARGET,
+		/**
+		 * Vertex, index, dynamic, compute, indirect and transient buffers.
+		 */
+		BUFFER,
+		/**
+		 * Uniform (constant) buffers.
+		 */
+		UNIFORMBUFFER,
+		/**
+		 * Upload and read back memory.
+		 */
+		STAGING,
+		/**
+		 * Swap chains' back buffers.
+		 */
+		SWAPCHAIN,
+		/**
+		 * Descriptor heaps, query heaps, scratch, allocators' free and cached memory, and other renderer internals.
+		 */
+		INTERNAL,
+
+		/**
+		 * Number of native enum values.
+		 */
+		COUNT;
+
+		/**
+		 * Native C enum layout.
+		 */
+		public static final ValueLayout.OfInt LAYOUT = ValueLayout.JAVA_INT;
+		private static final MemoryType[] VALUES = values();
+
+		/**
+		 * Returns the enum constant for a native C enum value.
+		 * @param value the native enum value
+		 * @return the matching enum constant
+		 */
+		public static MemoryType fromValue(int value) {
+			if (value >= 0 && value < VALUES.length) {
+				return VALUES[value];
+			}
+			throw new IllegalArgumentException("Unknown MemoryType value: " + value);
 		}
 	}
 
@@ -8788,7 +8964,8 @@ public final class Bgfx {
 				ValueLayout.JAVA_INT.withName("minTransientVbSize"),
 				ValueLayout.JAVA_INT.withName("minTransientIbSize"),
 				ValueLayout.JAVA_INT.withName("minUniformBufferSize"),
-				ValueLayout.JAVA_INT.withName("minUniformCacheSize"));
+				ValueLayout.JAVA_INT.withName("minUniformCacheSize"),
+				ValueLayout.JAVA_INT.withName("numTransientKeepFrames"));
 			private static final VarHandle VH_MAXENCODERS = LAYOUT.varHandle(
 				MemoryLayout.PathElement.groupElement("maxEncoders"));
 			private static final VarHandle VH_NUMDRAWCALLS = LAYOUT.varHandle(
@@ -8807,6 +8984,8 @@ public final class Bgfx {
 				MemoryLayout.PathElement.groupElement("minUniformBufferSize"));
 			private static final VarHandle VH_MINUNIFORMCACHESIZE = LAYOUT.varHandle(
 				MemoryLayout.PathElement.groupElement("minUniformCacheSize"));
+			private static final VarHandle VH_NUMTRANSIENTKEEPFRAMES = LAYOUT.varHandle(
+				MemoryLayout.PathElement.groupElement("numTransientKeepFrames"));
 			/**
 			 * Wraps an existing native structure.
 			 * @param segment native memory segment
@@ -9003,6 +9182,28 @@ public final class Bgfx {
 			 */
 			public Limits minUniformCacheSize(@Unsigned int value) {
 				VH_MINUNIFORMCACHESIZE.set(segment(), 0L, value);
+				return this;
+			}
+
+			/**
+			 * Number of frames a transient texture or frame buffer
+			 * ({@code allocTransientTexture2D}, {@code allocTransientFrameBuffer})
+			 * no frame allocates is kept, to be allocated again, before it's
+			 * destroyed. Set to 0 to keep them for the lifetime of the context.
+			 * Other values under {@code BGFX_CONFIG_MIN_TRANSIENT_KEEP_FRAMES} (16) are
+			 * raised to it.
+			 * @return the field value
+			 */
+			public @Unsigned int numTransientKeepFrames() {
+				return (@Unsigned int) VH_NUMTRANSIENTKEEPFRAMES.get(segment(), 0L);
+			}
+
+			/**
+			 * Sets the native {@code numTransientKeepFrames} field and returns {@code this}.
+			 * @param value the new field value
+			 */
+			public Limits numTransientKeepFrames(@Unsigned int value) {
+				VH_NUMTRANSIENTKEEPFRAMES.set(segment(), 0L, value);
 				return this;
 			}
 		}
@@ -11273,7 +11474,10 @@ public final class Bgfx {
 			ValueLayout.JAVA_SHORT.withName("numViewStats"),
 			ValueLayout.ADDRESS.withName("viewStats"),
 			ValueLayout.JAVA_BYTE.withName("numEncoders"),
-			ValueLayout.ADDRESS.withName("encoderStats"));
+			ValueLayout.ADDRESS.withName("encoderStats"),
+			ValueLayout.JAVA_LONG.withName("transientTextureMemoryUsed"),
+			ValueLayout.JAVA_LONG.withName("transientTextureMemoryAliased"),
+			MemoryLayout.sequenceLayout(7, ValueLayout.JAVA_LONG).withName("memoryUsed"));
 		private static final VarHandle VH_CPUTIMEFRAME = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("cpuTimeFrame"));
 		private static final VarHandle VH_CPUTIMEBEGIN = LAYOUT.varHandle(
@@ -11372,6 +11576,12 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("numEncoders"));
 		private static final VarHandle VH_ENCODERSTATS = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("encoderStats"));
+		private static final VarHandle VH_TRANSIENTTEXTUREMEMORYUSED = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("transientTextureMemoryUsed"));
+		private static final VarHandle VH_TRANSIENTTEXTUREMEMORYALIASED = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("transientTextureMemoryAliased"));
+		private static final MethodHandle MH_MEMORYUSED = LAYOUT.sliceHandle(
+			MemoryLayout.PathElement.groupElement("memoryUsed"));
 		/**
 		 * Wraps an existing native structure.
 		 * @param segment native memory segment
@@ -12351,6 +12561,56 @@ public final class Bgfx {
 		public Stats encoderStats(EncoderStats value) {
 			VH_ENCODERSTATS.set(segment(), 0L, address(value));
 			return this;
+		}
+
+		/**
+		 * The frame's transient textures' memory
+		 * ({@code allocTransientTexture2D}, 3D, Cube), each its own:
+		 * the renderer's sizes where it aliases them
+		 * ({@code BGFX_CAPS_TEXTURE_ALIASING}), else an estimate.
+		 * @return the field value
+		 */
+		public long transientTextureMemoryUsed() {
+			return (long) VH_TRANSIENTTEXTUREMEMORYUSED.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code transientTextureMemoryUsed} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public Stats transientTextureMemoryUsed(long value) {
+			VH_TRANSIENTTEXTUREMEMORYUSED.set(segment(), 0L, value);
+			return this;
+		}
+
+		/**
+		 * The frame's transient textures' memory placed by their
+		 * lifetimes (their first use to their last, in the views'
+		 * order), sharing it where they don't overlap: the memory
+		 * the renderer needed where it aliases them, else an estimate.
+		 * @return the field value
+		 */
+		public long transientTextureMemoryAliased() {
+			return (long) VH_TRANSIENTTEXTUREMEMORYALIASED.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code transientTextureMemoryAliased} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public Stats transientTextureMemoryAliased(long value) {
+			VH_TRANSIENTTEXTUREMEMORYALIASED.set(segment(), 0L, value);
+			return this;
+		}
+
+		/**
+		 * GPU memory allocated, by type ({@code MemoryType}): what the
+		 * renderer allocated where it reports it, else an estimate
+		 * (textures and render targets) or -INT64_MAX (not reported).
+		 * @return a segment view of the inline array
+		 */
+		public MemorySegment memoryUsed() {
+			return slice(MH_MEMORYUSED, segment());
 		}
 	}
 

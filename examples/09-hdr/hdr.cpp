@@ -194,26 +194,6 @@ public:
 
 		m_mesh = meshLoad("meshes/bunny.bin");
 
-		m_fbh.idx = bgfx::kInvalidHandle;
-
-		m_lum[0] = bgfx::createFrameBuffer(128, 128, bgfx::TextureFormat::BGRA8);
-		m_lum[1] = bgfx::createFrameBuffer( 64,  64, bgfx::TextureFormat::BGRA8);
-		m_lum[2] = bgfx::createFrameBuffer( 16,  16, bgfx::TextureFormat::BGRA8);
-		m_lum[3] = bgfx::createFrameBuffer(  4,   4, bgfx::TextureFormat::BGRA8);
-		m_lum[4] = bgfx::createFrameBuffer(  1,   1, bgfx::TextureFormat::BGRA8);
-
-		bgfx::setName(m_lum[0], "Luminance 0");
-		bgfx::setName(m_lum[1], "Luminance 1");
-		bgfx::setName(m_lum[2], "Luminance 2");
-		bgfx::setName(m_lum[3], "Luminance 3");
-		bgfx::setName(m_lum[4], "Luminance 4");
-
-		m_bright = bgfx::createFrameBuffer(bgfx::BackbufferRatio::Half,   bgfx::TextureFormat::BGRA8);
-		m_blur   = bgfx::createFrameBuffer(bgfx::BackbufferRatio::Eighth, bgfx::TextureFormat::BGRA8);
-
-		bgfx::setName(m_bright, "Bright");
-		bgfx::setName(m_blur, "Blur");
-
 		m_lumBgra8 = 0;
 		m_rb = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::BGRA8, BGFX_TEXTURE_BLIT_DST|BGFX_TEXTURE_READ_BACK);
 		bgfx::setName(m_rb, "Read Back Texture");
@@ -222,10 +202,6 @@ public:
 		imguiCreate();
 
 		m_caps = bgfx::getCaps();
-
-		m_oldWidth  = 0;
-		m_oldHeight = 0;
-		m_oldReset  = m_reset;
 
 		m_speed      = 0.37f;
 		m_middleGray = 0.18f;
@@ -244,18 +220,6 @@ public:
 		imguiDestroy();
 
 		meshUnload(m_mesh);
-
-		for (uint32_t ii = 0; ii < BX_COUNTOF(m_lum); ++ii)
-		{
-			bgfx::destroy(m_lum[ii]);
-		}
-		bgfx::destroy(m_bright);
-		bgfx::destroy(m_blur);
-
-		if (bgfx::isValid(m_fbh) )
-		{
-			bgfx::destroy(m_fbh);
-		}
 
 		bgfx::destroy(m_meshProgram);
 		bgfx::destroy(m_skyProgram);
@@ -290,52 +254,6 @@ public:
 		{
 			m_frameTime.frame();
 			const float deltaTime = bx::toSeconds<float>(m_frameTime.getDeltaTime() );
-
-			if (!bgfx::isValid(m_fbh)
-			||  m_oldWidth  != m_width
-			||  m_oldHeight != m_height
-			||  m_oldReset  != m_reset)
-			{
-				// Recreate variable size render targets when resolution changes.
-				m_oldWidth  = m_width;
-				m_oldHeight = m_height;
-				m_oldReset  = m_reset;
-
-				uint32_t msaa = (m_reset&BGFX_RESET_MSAA_MASK)>>BGFX_RESET_MSAA_SHIFT;
-
-				if (bgfx::isValid(m_fbh) )
-				{
-					bgfx::destroy(m_fbh);
-				}
-
-				m_fbtextures[0] = bgfx::createTexture2D(
-					  uint16_t(m_width)
-					, uint16_t(m_height)
-					, false
-					, 1
-					, bgfx::TextureFormat::BGRA8
-					, (uint64_t(msaa + 1) << BGFX_TEXTURE_RT_MSAA_SHIFT) | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
-					);
-
-				const uint64_t textureFlags = BGFX_TEXTURE_RT_WRITE_ONLY|(uint64_t(msaa+1)<<BGFX_TEXTURE_RT_MSAA_SHIFT);
-
-				bgfx::TextureFormat::Enum depthFormat =
-					  bgfx::isTextureValid(0, false, 1, bgfx::TextureFormat::D16,   textureFlags) ? bgfx::TextureFormat::D16
-					: bgfx::isTextureValid(0, false, 1, bgfx::TextureFormat::D24S8, textureFlags) ? bgfx::TextureFormat::D24S8
-					: bgfx::TextureFormat::D32
-					;
-
-				m_fbtextures[1] = bgfx::createTexture2D(
-					  uint16_t(m_width)
-					, uint16_t(m_height)
-					, false
-					, 1
-					, depthFormat
-					, textureFlags
-					);
-
-				m_fbh = bgfx::createFrameBuffer(BX_COUNTOF(m_fbtextures), m_fbtextures, true);
-			}
 
 			imguiBeginFrame(m_mouseState.m_mx
 					,  m_mouseState.m_my
@@ -410,6 +328,41 @@ public:
 
 			m_time += m_speed * deltaTime;
 
+			const uint64_t msaa        = uint64_t( ( (m_reset&BGFX_RESET_MSAA_MASK)>>BGFX_RESET_MSAA_SHIFT) + 1) << BGFX_TEXTURE_RT_MSAA_SHIFT;
+			const uint64_t depthFlags  = BGFX_TEXTURE_RT_WRITE_ONLY|msaa;
+			const uint64_t targetFlags = BGFX_TEXTURE_RT|BGFX_SAMPLER_U_CLAMP|BGFX_SAMPLER_V_CLAMP;
+
+			const bgfx::TextureFormat::Enum depthFormat =
+				  bgfx::isTextureValid(0, false, 1, bgfx::TextureFormat::D16,   depthFlags) ? bgfx::TextureFormat::D16
+				: bgfx::isTextureValid(0, false, 1, bgfx::TextureFormat::D24S8, depthFlags) ? bgfx::TextureFormat::D24S8
+				: bgfx::TextureFormat::D32
+				;
+
+			const uint16_t width  = uint16_t(m_width);
+			const uint16_t height = uint16_t(m_height);
+
+			const bgfx::TextureHandle hdrTextures[] =
+			{
+				bgfx::allocTransientTexture2D(width, height, false, 1, bgfx::TextureFormat::BGRA8, msaa|BGFX_SAMPLER_U_CLAMP|BGFX_SAMPLER_V_CLAMP),
+				bgfx::allocTransientTexture2D(width, height, false, 1, depthFormat, depthFlags),
+			};
+			const bgfx::FrameBufferHandle hdrFb = bgfx::allocTransientFrameBuffer(BX_COUNTOF(hdrTextures), hdrTextures);
+
+			const uint16_t lumSizes[] = { 128, 64, 16, 4, 1 };
+			bgfx::TextureHandle     lumTextures[BX_COUNTOF(lumSizes)];
+			bgfx::FrameBufferHandle lumFb[BX_COUNTOF(lumSizes)];
+
+			for (uint32_t ii = 0; ii < BX_COUNTOF(lumSizes); ++ii)
+			{
+				lumTextures[ii] = bgfx::allocTransientTexture2D(lumSizes[ii], lumSizes[ii], false, 1, bgfx::TextureFormat::BGRA8, targetFlags);
+				lumFb[ii]       = bgfx::allocTransientFrameBuffer(1, &lumTextures[ii]);
+			}
+
+			const bgfx::TextureHandle brightTexture = bgfx::allocTransientTexture2D(bx::max<uint16_t>(width/2, 1), bx::max<uint16_t>(height/2, 1), false, 1, bgfx::TextureFormat::BGRA8, targetFlags);
+			const bgfx::TextureHandle blurTexture   = bgfx::allocTransientTexture2D(bx::max<uint16_t>(width/8, 1), bx::max<uint16_t>(height/8, 1), false, 1, bgfx::TextureFormat::BGRA8, targetFlags);
+			const bgfx::FrameBufferHandle brightFb  = bgfx::allocTransientFrameBuffer(1, &brightTexture);
+			const bgfx::FrameBufferHandle blurFb    = bgfx::allocTransientFrameBuffer(1, &blurTexture);
+
 			bgfx::ViewId shuffle[10] = { 300, 301, 302, 303, 304, 305, 306, 307, 308, 309 };
 			bx::shuffle(&m_rng, shuffle, BX_COUNTOF(shuffle) );
 
@@ -428,48 +381,48 @@ public:
 			bgfx::setViewName(hdrSkybox, "Skybox");
 			bgfx::setViewClear(hdrSkybox, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x303030ff, 1.0f, 0);
 			bgfx::setViewRect(hdrSkybox, 0, 0, bgfx::BackbufferRatio::Equal);
-			bgfx::setViewFrameBuffer(hdrSkybox, m_fbh);
+			bgfx::setViewFrameBuffer(hdrSkybox, hdrFb);
 			bgfx::setViewShadingRate(hdrSkybox, shadingRate);
 
 			bgfx::setViewName(hdrMesh, "Mesh");
 			bgfx::setViewClear(hdrMesh, BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL);
 			bgfx::setViewRect(hdrMesh, 0, 0, bgfx::BackbufferRatio::Equal);
-			bgfx::setViewFrameBuffer(hdrMesh, m_fbh);
+			bgfx::setViewFrameBuffer(hdrMesh, hdrFb);
 			bgfx::setViewShadingRate(hdrMesh, shadingRate);
 
 			bgfx::setViewName(hdrLuminance, "Luminance");
 			bgfx::setViewRect(hdrLuminance, 0, 0, 128, 128);
-			bgfx::setViewFrameBuffer(hdrLuminance, m_lum[0]);
+			bgfx::setViewFrameBuffer(hdrLuminance, lumFb[0]);
 			bgfx::setViewShadingRate(hdrLuminance, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrLumScale0, "Downscale luminance 0");
 			bgfx::setViewRect(hdrLumScale0, 0, 0, 64, 64);
-			bgfx::setViewFrameBuffer(hdrLumScale0, m_lum[1]);
+			bgfx::setViewFrameBuffer(hdrLumScale0, lumFb[1]);
 			bgfx::setViewShadingRate(hdrLumScale0, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrLumScale1, "Downscale luminance 1");
 			bgfx::setViewRect(hdrLumScale1, 0, 0, 16, 16);
-			bgfx::setViewFrameBuffer(hdrLumScale1, m_lum[2]);
+			bgfx::setViewFrameBuffer(hdrLumScale1, lumFb[2]);
 			bgfx::setViewShadingRate(hdrLumScale1, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrLumScale2, "Downscale luminance 2");
 			bgfx::setViewRect(hdrLumScale2, 0, 0, 4, 4);
-			bgfx::setViewFrameBuffer(hdrLumScale2, m_lum[3]);
+			bgfx::setViewFrameBuffer(hdrLumScale2, lumFb[3]);
 			bgfx::setViewShadingRate(hdrLumScale2, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrLumScale3, "Downscale luminance 3");
 			bgfx::setViewRect(hdrLumScale3, 0, 0, 1, 1);
-			bgfx::setViewFrameBuffer(hdrLumScale3, m_lum[4]);
+			bgfx::setViewFrameBuffer(hdrLumScale3, lumFb[4]);
 			bgfx::setViewShadingRate(hdrLumScale3, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrBrightness, "Brightness");
 			bgfx::setViewRect(hdrBrightness, 0, 0, bgfx::BackbufferRatio::Half);
-			bgfx::setViewFrameBuffer(hdrBrightness, m_bright);
+			bgfx::setViewFrameBuffer(hdrBrightness, brightFb);
 			bgfx::setViewShadingRate(hdrBrightness, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrVBlur, "Blur vertical");
 			bgfx::setViewRect(hdrVBlur, 0, 0, bgfx::BackbufferRatio::Eighth);
-			bgfx::setViewFrameBuffer(hdrVBlur, m_blur);
+			bgfx::setViewFrameBuffer(hdrVBlur, blurFb);
 			bgfx::setViewShadingRate(hdrVBlur, bgfx::ShadingRate::Rate1x1);
 
 			bgfx::setViewName(hdrHBlurTonemap, "Blur horizontal + tonemap");
@@ -536,64 +489,64 @@ public:
 
 			// Calculate luminance.
 			setOffsets2x2Lum(u_offset, 128, 128);
-			bgfx::setTexture(0, s_texColor, m_fbtextures[0]);
+			bgfx::setTexture(0, s_texColor, hdrTextures[0]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrLuminance, m_lumProgram);
 
 			// Downscale luminance 0.
 			setOffsets4x4Lum(u_offset, 128, 128);
-			bgfx::setTexture(0, s_texColor, bgfx::getTexture(m_lum[0]) );
+			bgfx::setTexture(0, s_texColor, lumTextures[0]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrLumScale0, m_lumAvgProgram);
 
 			// Downscale luminance 1.
 			setOffsets4x4Lum(u_offset, 64, 64);
-			bgfx::setTexture(0, s_texColor, bgfx::getTexture(m_lum[1]) );
+			bgfx::setTexture(0, s_texColor, lumTextures[1]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrLumScale1, m_lumAvgProgram);
 
 			// Downscale luminance 2.
 			setOffsets4x4Lum(u_offset, 16, 16);
-			bgfx::setTexture(0, s_texColor, bgfx::getTexture(m_lum[2]) );
+			bgfx::setTexture(0, s_texColor, lumTextures[2]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrLumScale2, m_lumAvgProgram);
 
 			// Downscale luminance 3.
 			setOffsets4x4Lum(u_offset, 4, 4);
-			bgfx::setTexture(0, s_texColor, bgfx::getTexture(m_lum[3]) );
+			bgfx::setTexture(0, s_texColor, lumTextures[3]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrLumScale3, m_lumAvgProgram);
 
-			// m_bright pass m_threshold is tonemap[3].
+			// Bright pass, m_threshold is tonemap[3].
 			setOffsets4x4Lum(u_offset, m_width/2, m_height/2);
-			bgfx::setTexture(0, s_texColor, m_fbtextures[0]);
-			bgfx::setTexture(1, s_texLum, bgfx::getTexture(m_lum[4]) );
+			bgfx::setTexture(0, s_texColor, hdrTextures[0]);
+			bgfx::setTexture(1, s_texLum, lumTextures[4]);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrBrightness, m_brightProgram);
 
-			// m_blur m_bright pass vertically.
-			bgfx::setTexture(0, s_texColor, bgfx::getTexture(m_bright) );
+			// Blur bright pass vertically.
+			bgfx::setTexture(0, s_texColor, brightTexture);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrVBlur, m_blurProgram);
 
-			// m_blur m_bright pass horizontally, do tonemaping and combine.
-			bgfx::setTexture(0, s_texColor, m_fbtextures[0]);
-			bgfx::setTexture(1, s_texLum, bgfx::getTexture(m_lum[4]) );
-			bgfx::setTexture(2, s_texBlur, bgfx::getTexture(m_blur) );
+			// Blur bright pass horizontally, do tonemaping and combine.
+			bgfx::setTexture(0, s_texColor, hdrTextures[0]);
+			bgfx::setTexture(1, s_texLum, lumTextures[4]);
+			bgfx::setTexture(2, s_texBlur, blurTexture);
 			bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_WRITE_A);
 			screenSpaceQuad(m_caps->originBottomLeft);
 			bgfx::submit(hdrHBlurTonemap, m_tonemapProgram);
 
 			if (bgfx::isValid(m_rb) )
 			{
-				bgfx::blit(hdrHBlurTonemap, { .handle = m_rb }, { .handle = bgfx::getTexture(m_lum[4]) });
+				bgfx::blit(hdrHBlurTonemap, { .handle = m_rb }, { .handle = lumTextures[4] });
 				bgfx::read({ .handle = m_rb }, &m_lumBgra8);
 			}
 
@@ -628,12 +581,7 @@ public:
 
 	Mesh* m_mesh;
 
-	bgfx::TextureHandle m_fbtextures[2];
 	bgfx::TextureHandle m_rb;
-	bgfx::FrameBufferHandle m_fbh;
-	bgfx::FrameBufferHandle m_lum[5];
-	bgfx::FrameBufferHandle m_bright;
-	bgfx::FrameBufferHandle m_blur;
 
 	bx::RngMwc m_rng;
 
@@ -642,10 +590,6 @@ public:
 	uint32_t m_debug;
 	uint32_t m_reset;
 	uint32_t m_lumBgra8;
-
-	uint32_t m_oldWidth;
-	uint32_t m_oldHeight;
-	uint32_t m_oldReset;
 
 	float m_speed;
 	float m_middleGray;
