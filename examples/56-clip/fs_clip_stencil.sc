@@ -1,4 +1,4 @@
-$input v_color0, v_position
+$input v_normal, v_position
 
 /*
  * Copyright 2011-2026 Branimir Karadzic. All rights reserved.
@@ -26,5 +26,5 @@ void main()
 
 	// Stencil values are written by the fixed-function stencil state; the
 	// fragment shader only needs to keep the fragment alive.
-	gl_FragColor = v_color0;
+	gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
 }

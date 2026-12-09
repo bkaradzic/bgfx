@@ -1,4 +1,4 @@
-$input v_color0, v_position
+$input v_normal, v_position
 
 /*
  * Copyright 2011-2026 Branimir Karadzic. All rights reserved.
@@ -21,5 +21,12 @@ void main()
 		}
 	}
 
-	gl_FragColor = v_color0;
+	// The model transform only translates and uniformly scales the mesh, so
+	// an object-space normal can be lit by a fixed object-space direction.
+	vec3 normal = normalize(v_normal);
+	vec3 lightDirection = normalize(vec3(0.7, 1.0, -0.8));
+	float diffuse = max(dot(normal, lightDirection), 0.0);
+	vec3 baseColor = vec3(0.68, 0.70, 0.73);
+	vec3 litColor = baseColor * (0.25 + 1.05 * diffuse);
+	gl_FragColor = vec4(min(litColor, vec3(1.0, 1.0, 1.0)), 1.0);
 }
