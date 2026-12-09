@@ -8134,6 +8134,11 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 
 		compileShaders();
 
+		if (0 == (_render->m_debug&BGFX_DEBUG_IFH) )
+		{
+			transientPlace(_render);
+		}
+
 		if (0 == (_render->m_debug&(BGFX_DEBUG_IFH|BGFX_DEBUG_WIREFRAME) )
 		&&  _render->m_flush)
 		{
@@ -8144,8 +8149,6 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		{
 			viewState.m_rect = _render->view(0).m_rect;
 			int32_t numItems = _render->m_numRenderItems;
-
-			transientPlace(_render);
 
 			for (int32_t item = 0; item < numItems;)
 			{
