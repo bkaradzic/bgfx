@@ -333,6 +333,7 @@ struct OcornutImguiContext
 		bx::memSet(m_viewportUsed, 0, sizeof(m_viewportUsed) );
 		m_swapChainFlags = 0;
 		m_swapChainColorSpace = bgfx::ColorSpace::Count;
+		m_swapChainFormat = bgfx::TextureFormat::Count;
 		io.ConfigDebugHighlightIdConflicts = !!BX_CONFIG_DEBUG;
 
 #if USE_ENTRY
@@ -641,6 +642,7 @@ struct OcornutImguiContext
 		swapChain.height = uint32_t(bx::max(_size.y * _viewport->FramebufferScale.y, 1.0f) );
 		swapChain.flags  = m_swapChainFlags;
 		swapChain.colorSpace = m_swapChainColorSpace;
+		swapChain.formatColor = m_swapChainFormat;
 
 		return swapChain;
 	}
@@ -742,6 +744,7 @@ struct OcornutImguiContext
 	bool m_viewportUsed[kMaxViewports];
 	uint32_t m_swapChainFlags;
 	bgfx::ColorSpace::Enum m_swapChainColorSpace;
+	bgfx::TextureFormat::Enum m_swapChainFormat;
 #if USE_ENTRY
 	ImGuiKey m_keyMap[(int)entry::Key::Count];
 #endif // USE_ENTRY
@@ -815,6 +818,11 @@ void imguiSetSwapChainFlags(uint32_t _flags)
 void imguiSetSwapChainColorSpace(bgfx::ColorSpace::Enum _colorSpace)
 {
 	s_ctx.m_swapChainColorSpace = _colorSpace;
+}
+
+void imguiSetSwapChainFormat(bgfx::TextureFormat::Enum _format)
+{
+	s_ctx.m_swapChainFormat = _format;
 }
 
 bgfx::FrameBufferHandle imguiGetFrameBuffer(const ImGuiViewport* _viewport)

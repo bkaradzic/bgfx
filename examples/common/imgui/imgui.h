@@ -40,6 +40,8 @@ void imguiSetSwapChainFlags(uint32_t _flags);
 
 void imguiSetSwapChainColorSpace(bgfx::ColorSpace::Enum _colorSpace);
 
+void imguiSetSwapChainFormat(bgfx::TextureFormat::Enum _format);
+
 bgfx::FrameBufferHandle imguiGetFrameBuffer(const ImGuiViewport* _viewport);
 
 struct ImguiOutput
