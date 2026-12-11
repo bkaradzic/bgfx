@@ -455,8 +455,37 @@ public:
 
 		drawControls();
 
-		// Isometric-style camera: view the origin diagonally from above.
-		const bx::Vec3 eye = { 6.0f, 5.0f, -6.0f };
+		// Decide who owns the drag on the initial press. A drag that starts in
+		// ImGui must not begin orbiting when the cursor leaves the UI.
+		const bool leftMouseDown = m_mouseState.m_buttons[entry::MouseButton::Left];
+		if (leftMouseDown && !m_leftMouseWasDown)
+		{
+			m_orbiting = !ImGui::GetIO().WantCaptureMouse;
+			m_lastMouseX = m_mouseState.m_mx;
+			m_lastMouseY = m_mouseState.m_my;
+		}
+		if (m_orbiting && leftMouseDown)
+		{
+			m_yaw   += float(m_mouseState.m_mx - m_lastMouseX) * 0.01f;
+			m_pitch -= float(m_mouseState.m_my - m_lastMouseY) * 0.01f;
+			m_pitch = bx::clamp(m_pitch, -bx::kPiHalf + 0.05f, bx::kPiHalf - 0.05f);
+			m_lastMouseX = m_mouseState.m_mx;
+			m_lastMouseY = m_mouseState.m_my;
+		}
+		if (!leftMouseDown)
+		{
+			m_orbiting = false;
+		}
+		m_leftMouseWasDown = leftMouseDown;
+
+		// Keep the camera in world space; the model transform below converts it
+		// to the mesh's object space for the clipping uniforms.
+		const bx::Vec3 eye =
+		{
+			m_distance * bx::cos(m_pitch) * bx::sin(m_yaw),
+			m_distance * bx::sin(m_pitch),
+			m_distance * bx::cos(m_pitch) * bx::cos(m_yaw),
+		};
 		setupViews(eye);
 		float model[16];
 		const bx::Vec3 cameraObject = buildModelTransform(model, eye);
@@ -581,6 +610,13 @@ public:
 	Mesh* m_mesh;
 	float m_meshBoundsMin[3];
 	float m_meshBoundsMax[3];
+	float m_yaw = 2.3561945f;
+	float m_pitch = 0.532f;
+	float m_distance = 9.85f;
+	int32_t m_lastMouseX = 0;
+	int32_t m_lastMouseY = 0;
+	bool m_orbiting = false;
+	bool m_leftMouseWasDown = false;
 };
 
 } // namespace
