@@ -1853,6 +1853,8 @@ class ViewStats(ctypes.Structure):
 	gpuTimeEnd: int
 	# Frame which generated gpuTimeBegin, gpuTimeEnd.
 	gpuFrameNum: int
+	# Number of blits, compute dispatches or draw calls submitted to the view, by type.
+	numCalls: int
 
 # Encoder stats.
 class EncoderStats(ctypes.Structure):

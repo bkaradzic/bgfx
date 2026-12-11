@@ -1098,6 +1098,7 @@ ViewStats._fields_ = [
 	("gpuTimeBegin", ctypes.c_int64),
 	("gpuTimeEnd", ctypes.c_int64),
 	("gpuFrameNum", ctypes.c_uint32),
+	("numCalls", ctypes.c_uint32),
 ]
 
 EncoderStats._fields_ = [

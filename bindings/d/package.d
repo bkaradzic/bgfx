@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 175;
+enum uint apiVersion = 176;
 
 alias ViewID = ushort;
 
@@ -1879,6 +1879,7 @@ extern(C++, "bgfx") struct ViewStats{
 	c_int64 gpuTimeBegin; ///GPU begin time.
 	c_int64 gpuTimeEnd; ///GPU end time.
 	uint gpuFrameNum; ///Frame which generated gpuTimeBegin, gpuTimeEnd.
+	uint numCalls; ///Number of blits, compute dispatches or draw calls submitted to the view, by type.
 }
 
 ///Encoder stats.

@@ -13895,7 +13895,6 @@ VK_DESTROY
 		bx::memSet(&pipelineState, 0, sizeof(PipelineState) );
 
 		VkIndexType currentIndexFormat = VK_INDEX_TYPE_MAX_ENUM;
-		SortKey key;
 		uint16_t view = UINT16_MAX;
 		const View* renderView = &_render->view(0);
 		char viewName[BGFX_CONFIG_MAX_VIEW_NAME] = "";
@@ -13903,22 +13902,11 @@ VK_DESTROY
 
 		UniformCacheState ucs(_render);
 		BlitState bs(_render);
+		RenderItemIterator rii(_render);
 
 		uint64_t blendFactor = UINT64_MAX;
 
-		bool wasCompute     = false;
-		bool viewHasScissor = false;
-		bool restoreScissor = false;
-		Rect viewScissorRect;
-		viewScissorRect.clear();
-
 		bool isFrameBufferValid = false;
-
-		uint32_t statsNumPrimsSubmitted[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumPrimsRendered[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumInstances[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumIndices = 0;
-		uint32_t statsKeyType[2] = {};
 
 		const uint64_t f0 = BGFX_STATE_BLEND_FACTOR;
 		const uint64_t f1 = BGFX_STATE_BLEND_INV_FACTOR;
@@ -13969,23 +13957,14 @@ VK_DESTROY
 			transientPlace(_render);
 			m_transientPos = 0;
 
-			int32_t numItems = _render->m_numRenderItems;
-			for (int32_t item = 0; item < numItems;)
+			while (rii.next() )
 			{
-				const uint64_t encodedKey = _render->m_sortKeys[item];
-				const bool isCompute = key.decode(encodedKey, _render->m_viewRemap);
-				statsKeyType[isCompute]++;
-
-				const bool viewChanged = 0
-					|| key.m_view != view
-					|| item == numItems
-					;
-
-				const uint32_t itemIdx       = _render->m_sortValues[item];
-				const RenderItem& renderItem = _render->m_renderItem[itemIdx];
-				const uint32_t bindIdx       = isCompute ? renderItem.compute.m_bindIdx : renderItem.draw.m_bindIdx;
-				const RenderBind& renderBind = _render->m_renderBind[bindIdx];
-				++item;
+				const SortKey&    key         = rii.m_key;
+				const bool        isCompute   = rii.m_isCompute;
+				const bool        viewChanged = rii.m_viewChanged;
+				const RenderItem& renderItem  = *rii.m_renderItem;
+				const uint32_t    bindIdx     = rii.m_bindIdx;
+				const RenderBind& renderBind  = *rii.m_renderBind;
 
 				if (viewChanged)
 				{
@@ -14031,11 +14010,11 @@ VK_DESTROY
 				}
 
 				if (!isCompute
-				&& (viewChanged || wasCompute) )
+				&& (viewChanged || rii.m_wasCompute) )
 				{
-					if (wasCompute)
+					if (rii.m_wasCompute)
 					{
-						wasCompute = false;
+						rii.m_wasCompute = false;
 						currentBindHash = 0;
 					}
 
@@ -14051,17 +14030,17 @@ VK_DESTROY
 
 					if (viewChanged)
 					{
-						if (item > 1)
+						if (0 < rii.m_item)
 						{
-							profiler.end();
+							profiler.end(rii.m_item);
 						}
 
-						profiler.blit(this, bs, view);
-						profiler.begin(view, ViewStatsType::Draw);
+						profiler.blit(this, bs, view, rii.m_item);
+						profiler.begin(view, ViewStatsType::Draw, rii.m_item);
 					}
 					else
 					{
-						profiler.setType(ViewStatsType::Draw);
+						profiler.setType(ViewStatsType::Draw, rii.m_item);
 					}
 
 					if (beginRenderPass && bs.hasItem(view) )
@@ -14114,9 +14093,9 @@ VK_DESTROY
 						getFrameBuffer(m_fbh).m_resolveArea.expand(renderArea);
 
 						Rect scissorRect = renderView->m_scissor;
-						viewHasScissor  = !scissorRect.isZero();
-						viewScissorRect = viewHasScissor ? scissorRect : renderArea;
-						restoreScissor = false;
+						rii.m_viewHasScissor  = !scissorRect.isZero();
+						rii.m_viewScissorRect = rii.m_viewHasScissor ? scissorRect : renderArea;
+						rii.m_restoreScissor = false;
 
 						rpbi.framebuffer = beginRenderPass
 							? fb.m_currentFramebuffer
@@ -14138,10 +14117,10 @@ VK_DESTROY
 						vkCmdSetViewport(m_commandBuffer, 0, 1, &vp);
 
 						VkRect2D rc;
-						rc.offset.x      = viewScissorRect.m_x;
-						rc.offset.y      = viewScissorRect.m_y;
-						rc.extent.width  = viewScissorRect.m_width;
-						rc.extent.height = viewScissorRect.m_height;
+						rc.offset.x      = rii.m_viewScissorRect.m_x;
+						rc.offset.y      = rii.m_viewScissorRect.m_y;
+						rc.extent.width  = rii.m_viewScissorRect.m_width;
+						rc.extent.height = rii.m_viewScissorRect.m_height;
 						vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);
 
 						if (!beginRenderPass)
@@ -14268,7 +14247,7 @@ VK_DESTROY
 							if (BGFX_CLEAR_NONE != clr.m_flags)
 							{
 								Rect clearRect;
-								clearRect.setIntersect(renderArea, viewScissorRect);
+								clearRect.setIntersect(renderArea, rii.m_viewScissorRect);
 								clearQuad(clearRect, clr, _render->m_colorPalette);
 
 							}
@@ -14293,9 +14272,9 @@ VK_DESTROY
 
 				if (isCompute)
 				{
-					if (!wasCompute)
+					if (!rii.m_wasCompute)
 					{
-						wasCompute = true;
+						rii.m_wasCompute = true;
 						currentBindHash = 0;
 
 						BGFX_VK_PROFILER_END();
@@ -14311,13 +14290,13 @@ VK_DESTROY
 
 					if (viewChanged)
 					{
-						if (item > 1)
+						if (0 < rii.m_item)
 						{
-							profiler.end();
+							profiler.end(rii.m_item);
 						}
 
-						profiler.blit(this, bs, view);
-						profiler.begin(view, ViewStatsType::Compute);
+						profiler.blit(this, bs, view, rii.m_item);
+						profiler.begin(view, ViewStatsType::Compute, rii.m_item);
 
 						submitUniformCache(ucs, view);
 						submitBlit(bs, view);
@@ -14480,7 +14459,7 @@ VK_DESTROY
 					if (occluded
 					||  !isFrameBufferValid
 					||  0 == draw.m_streamMask
-					||  _render->m_frameCache.isZeroArea(viewScissorRect, draw.m_scissor) )
+					||  _render->m_frameCache.isZeroArea(rii.m_viewScissorRect, draw.m_scissor) )
 					{
 						continue;
 					}
@@ -14669,23 +14648,23 @@ VK_DESTROY
 
 						if (UINT16_MAX == scissor)
 						{
-							if (restoreScissor
-							||  viewHasScissor)
+							if (rii.m_restoreScissor
+							||  rii.m_viewHasScissor)
 							{
-								restoreScissor = false;
+								rii.m_restoreScissor = false;
 								VkRect2D rc;
-								rc.offset.x      = viewScissorRect.m_x;
-								rc.offset.y      = viewScissorRect.m_y;
-								rc.extent.width  = viewScissorRect.m_width;
-								rc.extent.height = viewScissorRect.m_height;
+								rc.offset.x      = rii.m_viewScissorRect.m_x;
+								rc.offset.y      = rii.m_viewScissorRect.m_y;
+								rc.extent.width  = rii.m_viewScissorRect.m_width;
+								rc.extent.height = rii.m_viewScissorRect.m_height;
 								vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);
 							}
 						}
 						else
 						{
-							restoreScissor = true;
+							rii.m_restoreScissor = true;
 							Rect scissorRect;
-							scissorRect.setIntersect(viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
+							scissorRect.setIntersect(rii.m_viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
 
 							VkRect2D rc;
 							rc.offset.x      = scissorRect.m_x;
@@ -14945,10 +14924,10 @@ VK_DESTROY
 
 					uint32_t numPrimsRendered  = numPrimsSubmitted*draw.m_numInstances;
 
-					statsNumPrimsSubmitted[primIndex] += numPrimsSubmitted;
-					statsNumPrimsRendered[primIndex]  += numPrimsRendered;
-					statsNumInstances[primIndex]      += draw.m_numInstances;
-					statsNumIndices                   += numIndices;
+					rii.m_numPrimsSubmitted[primIndex] += numPrimsSubmitted;
+					rii.m_numPrimsRendered[primIndex]  += numPrimsRendered;
+					rii.m_numInstances[primIndex]      += draw.m_numInstances;
+					rii.m_numIndices                   += numIndices;
 
 					if (hasOcclusionQuery)
 					{
@@ -14963,14 +14942,14 @@ VK_DESTROY
 				beginRenderPass = false;
 			}
 
-			if (wasCompute)
+			if (rii.m_wasCompute)
 			{
 				setViewType(viewName, "C");
 				BGFX_VK_PROFILER_END();
 				BGFX_VK_PROFILER_BEGIN(view, kColorCompute);
 			}
 
-			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS);
+			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;
 
@@ -14980,7 +14959,7 @@ VK_DESTROY
 				capture();
 				captureElapsed += bx::getHPCounter();
 
-				profiler.end();
+				profiler.end(_render->m_numRenderItems);
 			}
 		}
 
@@ -15060,13 +15039,13 @@ VK_DESTROY
 		perfStats.gpuTimeBegin  = result.m_begin;
 		perfStats.gpuTimeEnd    = result.m_end;
 		perfStats.gpuTimerFreq  = m_gpuTimer.m_frequency;
-		perfStats.numDraw       = statsKeyType[0];
-		perfStats.numCompute    = statsKeyType[1];
+		perfStats.numDraw       = rii.m_numKeyType[0];
+		perfStats.numCompute    = rii.m_numKeyType[1];
 		perfStats.numBlit       = _render->m_numBlitItems;
 		perfStats.numBlitRepack = _render->m_numBlitRepack;
 		perfStats.maxGpuLatency = maxGpuLatency;
 		perfStats.gpuFrameNum   = result.m_frameNum;
-		bx::memCopy(perfStats.numPrims, statsNumPrimsRendered, sizeof(perfStats.numPrims) );
+		bx::memCopy(perfStats.numPrims, rii.m_numPrimsRendered, sizeof(perfStats.numPrims) );
 		perfStats.gpuMemoryMax  = gpuMemoryAvailable;
 		perfStats.gpuMemoryUsed = gpuMemoryUsed;
 		bx::memCopy(perfStats.memoryUsed, m_memoryUsed, sizeof(perfStats.memoryUsed) );
@@ -15162,8 +15141,8 @@ VK_DESTROY
 				double elapsedCpuMs = double(frameTime)*toMs;
 				tvm.printf(10, pos++, 0x8b, "   Submitted: %5d (draw %5d, compute %4d) / Binds %d / CPU %7.4f [ms] %c GPU %7.4f [ms] (latency %d) "
 					, _render->m_numRenderItems
-					, statsKeyType[0]
-					, statsKeyType[1]
+					, rii.m_numKeyType[0]
+					, rii.m_numKeyType[1]
 					, _render->m_numRenderBinds
 					, elapsedCpuMs
 					, elapsedCpuMs > maxGpuElapsed ? '>' : '<'
@@ -15175,9 +15154,9 @@ VK_DESTROY
 				{
 					tvm.printf(10, pos++, 0x8b, "   %9s: %7d (#inst: %5d), submitted: %7d "
 						, getName(Topology::Enum(ii) )
-						, statsNumPrimsRendered[ii]
-						, statsNumInstances[ii]
-						, statsNumPrimsSubmitted[ii]
+						, rii.m_numPrimsRendered[ii]
+						, rii.m_numInstances[ii]
+						, rii.m_numPrimsSubmitted[ii]
 						);
 				}
 
@@ -15186,7 +15165,7 @@ VK_DESTROY
 					tvm.printf(tvm.m_width-27, 0, 0x4f, " [F11 - RenderDoc capture] ");
 				}
 
-				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", statsNumIndices);
+				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", rii.m_numIndices);
 				tvm.printf(10, pos++, 0x8b, "     DVB size: %7d ", _render->m_vboffset);
 				tvm.printf(10, pos++, 0x8b, "     DIB size: %7d ", _render->m_iboffset);
 

@@ -11179,7 +11179,8 @@ public final class Bgfx {
 			ValueLayout.JAVA_LONG.withName("cpuTimeEnd"),
 			ValueLayout.JAVA_LONG.withName("gpuTimeBegin"),
 			ValueLayout.JAVA_LONG.withName("gpuTimeEnd"),
-			ValueLayout.JAVA_INT.withName("gpuFrameNum"));
+			ValueLayout.JAVA_INT.withName("gpuFrameNum"),
+			ValueLayout.JAVA_INT.withName("numCalls"));
 		private static final MethodHandle MH_NAME = LAYOUT.sliceHandle(
 			MemoryLayout.PathElement.groupElement("name"));
 		private static final VarHandle VH_VIEW = LAYOUT.varHandle(
@@ -11196,6 +11197,8 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("gpuTimeEnd"));
 		private static final VarHandle VH_GPUFRAMENUM = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("gpuFrameNum"));
+		private static final VarHandle VH_NUMCALLS = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("numCalls"));
 		/**
 		 * Wraps an existing native structure.
 		 * @param segment native memory segment
@@ -11344,6 +11347,23 @@ public final class Bgfx {
 		 */
 		public ViewStats gpuFrameNum(@Unsigned int value) {
 			VH_GPUFRAMENUM.set(segment(), 0L, value);
+			return this;
+		}
+
+		/**
+		 * Number of blits, compute dispatches or draw calls submitted to the view, by type.
+		 * @return the field value
+		 */
+		public @Unsigned int numCalls() {
+			return (@Unsigned int) VH_NUMCALLS.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code numCalls} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public ViewStats numCalls(@Unsigned int value) {
+			VH_NUMCALLS.set(segment(), 0L, value);
 			return this;
 		}
 	}

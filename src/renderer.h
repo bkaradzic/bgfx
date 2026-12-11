@@ -297,6 +297,84 @@ namespace bgfx
 		uint16_t        m_item;
 	};
 
+	struct RenderItemIterator
+	{
+		RenderItemIterator(const Frame* _frame)
+			: m_frame(_frame)
+			, m_renderItem(NULL)
+			, m_renderBind(NULL)
+			, m_bindIdx(0)
+			, m_item(0)
+			, m_next(0)
+			, m_typeBegin(0)
+			, m_numIndices(0)
+			, m_view(UINT16_MAX)
+			, m_isCompute(false)
+			, m_viewChanged(false)
+			, m_wasCompute(false)
+			, m_viewHasScissor(false)
+			, m_restoreScissor(false)
+		{
+			m_viewScissorRect.clear();
+			bx::memSet(m_numKeyType,        0, sizeof(m_numKeyType) );
+			bx::memSet(m_numPrimsSubmitted, 0, sizeof(m_numPrimsSubmitted) );
+			bx::memSet(m_numPrimsRendered,  0, sizeof(m_numPrimsRendered) );
+			bx::memSet(m_numInstances,      0, sizeof(m_numInstances) );
+			bx::memSet(m_numDrawIndirect,   0, sizeof(m_numDrawIndirect) );
+		}
+
+		bool next()
+		{
+			const bool prevIsCompute = m_isCompute;
+
+			if (m_next >= m_frame->m_numRenderItems)
+			{
+				m_numKeyType[prevIsCompute] += m_next - m_typeBegin;
+				m_typeBegin = m_next;
+				return false;
+			}
+
+			m_item        = m_next++;
+			m_isCompute   = m_key.decode(m_frame->m_sortKeys[m_item], m_frame->m_viewRemap);
+			m_viewChanged = m_key.m_view != m_view;
+			m_view        = m_key.m_view;
+
+			if (prevIsCompute != m_isCompute)
+			{
+				m_numKeyType[prevIsCompute] += m_item - m_typeBegin;
+				m_typeBegin = m_item;
+			}
+
+			m_renderItem = &m_frame->m_renderItem[m_frame->m_sortValues[m_item] ];
+			m_bindIdx    = m_isCompute ? m_renderItem->compute.m_bindIdx : m_renderItem->draw.m_bindIdx;
+			m_renderBind = &m_frame->m_renderBind[m_bindIdx];
+
+			return true;
+		}
+
+		const Frame*      m_frame;
+		const RenderItem* m_renderItem;
+		const RenderBind* m_renderBind;
+		SortKey  m_key;
+		Rect     m_viewScissorRect;
+		uint32_t m_bindIdx;
+		uint32_t m_item;
+		uint32_t m_next;
+		uint32_t m_typeBegin;
+		uint32_t m_numKeyType[2];
+		uint32_t m_numPrimsSubmitted[Topology::Count];
+		uint32_t m_numPrimsRendered[Topology::Count];
+		uint32_t m_numInstances[Topology::Count];
+		uint32_t m_numDrawIndirect[Topology::Count];
+		uint32_t m_numIndices;
+		ViewId   m_view;
+		bool     m_isCompute;
+		bool     m_viewChanged;
+		bool     m_wasCompute;
+		bool     m_viewHasScissor;
+		bool     m_restoreScissor;
+	};
+
 	struct ViewState
 	{
 		ViewState()
@@ -1044,6 +1122,7 @@ namespace bgfx
 			: m_frame(_frame)
 			, m_gpuTimer(_gpuTimer)
 			, m_queryIdx(UINT32_MAX)
+			, m_itemBegin(0)
 			, m_numViewStats(0)
 			, m_enabled(0 != (_frame->m_debug & BGFX_DEBUG_PROFILER) )
 			, m_gpuTimerEnabled(_gpuTimerEnabled)
@@ -1056,7 +1135,7 @@ namespace bgfx
 			m_frame->m_perfStats.numViewStats = m_numViewStats;
 		}
 
-		void begin(uint16_t _view, ViewStatsType::Enum _type)
+		void begin(uint16_t _view, ViewStatsType::Enum _type, uint32_t _item)
 		{
 			if (m_enabled
 			&&  m_numViewStats < m_frame->m_numUsedViewStats)
@@ -1068,7 +1147,8 @@ namespace bgfx
 					? m_gpuTimer.begin(getTimerResultIdx(ViewId(_view), _type), m_frame->m_frameNum)
 					: UINT32_MAX
 					;
-				m_inView = true;
+				m_inView    = true;
+				m_itemBegin = _item;
 
 				viewStats.view = ViewId(_view);
 				viewStats.type = _type;
@@ -1079,12 +1159,13 @@ namespace bgfx
 			}
 		}
 
-		void end()
+		void end(uint32_t _item)
 		{
 			if (m_inView)
 			{
 				ViewStats& viewStats = m_frame->m_perfStats.viewStats[m_numViewStats];
 				viewStats.cpuTimeEnd   = bx::getHPCounter();
+				viewStats.numCalls     = _item - m_itemBegin;
 				viewStats.gpuTimeBegin = 0;
 				viewStats.gpuTimeEnd   = 0;
 				viewStats.gpuFrameNum  = 0;
@@ -1105,7 +1186,7 @@ namespace bgfx
 			}
 		}
 
-		void setType(ViewStatsType::Enum _type)
+		void setType(ViewStatsType::Enum _type, uint32_t _item)
 		{
 			if (m_inView)
 			{
@@ -1115,31 +1196,32 @@ namespace bgfx
 				{
 					const ViewId view = viewStats.view;
 
-					end();
-					begin(view, _type);
+					end(_item);
+					begin(view, _type, _item);
 				}
 			}
 		}
 
 		template<typename RendererTy>
-		void blit(RendererTy* _renderer, BlitState& _bs, uint16_t _view)
+		void blit(RendererTy* _renderer, BlitState& _bs, uint16_t _view, uint32_t _item)
 		{
 			while (m_enabled
 			&&     _bs.hasItem(_view) )
 			{
-				end();
+				end(_item);
 
 				const ViewId view = _bs.getView();
 
-				begin(view, ViewStatsType::Blit);
+				begin(view, ViewStatsType::Blit, _bs.m_item);
 				_renderer->submitBlit(_bs, view);
-				end();
+				end(_bs.m_item);
 			}
 		}
 
 		Frame*   m_frame;
 		Ty&      m_gpuTimer;
 		uint32_t m_queryIdx;
+		uint32_t m_itemBegin;
 		uint16_t m_numViewStats;
 		bool     m_enabled;
 		bool     m_gpuTimerEnabled;

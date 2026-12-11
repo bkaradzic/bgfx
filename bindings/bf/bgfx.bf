@@ -3079,6 +3079,7 @@ public static class bgfx
 		public int64 gpuTimeBegin;
 		public int64 gpuTimeEnd;
 		public uint32 gpuFrameNum;
+		public uint32 numCalls;
 	}
 	
 	[CRepr]

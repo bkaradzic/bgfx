@@ -7550,7 +7550,6 @@ namespace bgfx { namespace d3d11
 		setDebugWireframe(wireframe);
 
 		ProgramHandle currentProgram = BGFX_INVALID_HANDLE;
-		SortKey key;
 		uint16_t view = UINT16_MAX;
 		const View* renderView = &_render->view(0);
 		char viewName[BGFX_CONFIG_MAX_VIEW_NAME] = "";
@@ -7558,27 +7557,17 @@ namespace bgfx { namespace d3d11
 
 		UniformCacheState ucs(_render);
 		BlitState bs(_render);
+		RenderItemIterator rii(_render);
 
 		const uint64_t primType = _render->m_debug&BGFX_DEBUG_WIREFRAME ? BGFX_STATE_PT_LINES : 0;
 		uint8_t primIndex = uint8_t(primType >> BGFX_STATE_PT_SHIFT);
 		PrimInfo prim = s_primInfo[primIndex];
 		deviceCtx->IASetPrimitiveTopology(prim.m_type);
 
-		bool wasCompute     = false;
-		bool viewHasScissor = false;
 		uint64_t stateMask  = UINT64_MAX;
-		Rect viewScissorRect;
-		viewScissorRect.clear();
 
 		const uint8_t maxComputeBindings = bx::narrowCast<uint8_t>(g_caps.limits.maxComputeBindings);
 		const uint8_t maxTextureSamplers = bx::narrowCast<uint8_t>(g_caps.limits.maxTextureSamplers);
-
-		uint32_t statsNumPrimsSubmitted[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumPrimsRendered[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumInstances[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumDrawIndirect[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumIndices = 0;
-		uint32_t statsKeyType[2] = {};
 
 		Profiler<TimerQueryD3D11> profiler(
 			  _render
@@ -7595,23 +7584,14 @@ namespace bgfx { namespace d3d11
 			setFrameBuffer(BGFX_INVALID_HANDLE, true, false);
 
 			viewState.m_rect = _render->view(0).m_rect;
-			int32_t numItems = _render->m_numRenderItems;
 
-			for (int32_t item = 0; item < numItems;)
+			while (rii.next() )
 			{
-				const uint64_t encodedKey = _render->m_sortKeys[item];
-				const bool isCompute = key.decode(encodedKey, _render->m_viewRemap);
-				statsKeyType[isCompute]++;
-
-				const bool viewChanged = 0
-					|| key.m_view != view
-					|| item == numItems
-					;
-
-				const uint32_t itemIdx       = _render->m_sortValues[item];
-				const RenderItem& renderItem = _render->m_renderItem[itemIdx];
-				const RenderBind& renderBind = _render->m_renderBind[isCompute ? renderItem.compute.m_bindIdx : renderItem.draw.m_bindIdx];
-				++item;
+				const SortKey&    key         = rii.m_key;
+				const bool        isCompute   = rii.m_isCompute;
+				const bool        viewChanged = rii.m_viewChanged;
+				const RenderItem& renderItem  = *rii.m_renderItem;
+				const RenderBind& renderBind  = *rii.m_renderBind;
 
 				if (viewChanged)
 				{
@@ -7622,17 +7602,17 @@ namespace bgfx { namespace d3d11
 
 					resolveFrameBuffer(renderView->m_fbh);
 
-					if (item > 1)
+					if (0 < rii.m_item)
 					{
-						profiler.end();
+						profiler.end(rii.m_item);
 					}
 
 					BGFX_D3D11_PROFILER_END();
 					formatViewName(viewName, _render, view, "  ");
 					BGFX_D3D11_PROFILER_BEGIN(view, kColorView);
 
-					profiler.blit(this, bs, view);
-					profiler.begin(view, isCompute ? ViewStatsType::Compute : ViewStatsType::Draw);
+					profiler.blit(this, bs, view, rii.m_item);
+					profiler.begin(view, isCompute ? ViewStatsType::Compute : ViewStatsType::Draw, rii.m_item);
 
 					submitUniformCache(ucs, view);
 					submitBlit(bs, view);
@@ -7652,8 +7632,8 @@ namespace bgfx { namespace d3d11
 					const Rect& clippedRect = renderView->m_clippedRect;
 
 					const Rect& scissorRect = renderView->m_scissor;
-					viewHasScissor = !scissorRect.isZero();
-					viewScissorRect = viewHasScissor ? scissorRect : clippedRect;
+					rii.m_viewHasScissor = !scissorRect.isZero();
+					rii.m_viewScissorRect = rii.m_viewHasScissor ? scissorRect : clippedRect;
 
 					D3D11_VIEWPORT vp;
 					vp.TopLeftX = viewState.m_rect.m_x;
@@ -7674,9 +7654,9 @@ namespace bgfx { namespace d3d11
 
 				if (isCompute)
 				{
-					if (!wasCompute)
+					if (!rii.m_wasCompute)
 					{
-						wasCompute = true;
+						rii.m_wasCompute = true;
 
 						setViewType(viewName, "C");
 						BGFX_D3D11_PROFILER_END();
@@ -7846,11 +7826,11 @@ namespace bgfx { namespace d3d11
 					continue;
 				}
 
-				bool resetState = viewChanged || wasCompute;
+				bool resetState = viewChanged || rii.m_wasCompute;
 
-				if (wasCompute)
+				if (rii.m_wasCompute)
 				{
-					profiler.setType(ViewStatsType::Draw);
+					profiler.setType(ViewStatsType::Draw, rii.m_item);
 
 					setViewType(viewName, " ");
 					BGFX_D3D11_PROFILER_END();
@@ -7873,7 +7853,7 @@ namespace bgfx { namespace d3d11
 						;
 
 					if (occluded
-					||  _render->m_frameCache.isZeroArea(viewScissorRect, draw.m_scissor) )
+					||  _render->m_frameCache.isZeroArea(rii.m_viewScissorRect, draw.m_scissor) )
 					{
 						if (resetState)
 						{
@@ -7900,7 +7880,7 @@ namespace bgfx { namespace d3d11
 
 				if (resetState)
 				{
-					wasCompute = false;
+					rii.m_wasCompute = false;
 
 					currentState.clear();
 					currentState.m_scissor = !draw.m_scissor;
@@ -7940,21 +7920,21 @@ namespace bgfx { namespace d3d11
 
 					if (UINT16_MAX == scissor)
 					{
-						scissorEnabled = viewHasScissor;
-						if (viewHasScissor)
+						scissorEnabled = rii.m_viewHasScissor;
+						if (rii.m_viewHasScissor)
 						{
 							D3D11_RECT rc;
-							rc.left   = viewScissorRect.m_x;
-							rc.top    = viewScissorRect.m_y;
-							rc.right  = viewScissorRect.m_x + viewScissorRect.m_width;
-							rc.bottom = viewScissorRect.m_y + viewScissorRect.m_height;
+							rc.left   = rii.m_viewScissorRect.m_x;
+							rc.top    = rii.m_viewScissorRect.m_y;
+							rc.right  = rii.m_viewScissorRect.m_x + rii.m_viewScissorRect.m_width;
+							rc.bottom = rii.m_viewScissorRect.m_y + rii.m_viewScissorRect.m_height;
 							deviceCtx->RSSetScissorRects(1, &rc);
 						}
 					}
 					else
 					{
 						Rect scissorRect;
-						scissorRect.setIntersect(viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
+						scissorRect.setIntersect(rii.m_viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
 
 						scissorEnabled = true;
 						D3D11_RECT rc;
@@ -8442,15 +8422,15 @@ namespace bgfx { namespace d3d11
 						m_occlusionQuery.end();
 					}
 
-					statsNumPrimsSubmitted[primIndex] += numPrimsSubmitted;
-					statsNumPrimsRendered[primIndex]  += numPrimsRendered;
-					statsNumInstances[primIndex]      += numInstances;
-					statsNumDrawIndirect[primIndex]   += numDrawIndirect;
-					statsNumIndices                   += numIndices;
+					rii.m_numPrimsSubmitted[primIndex] += numPrimsSubmitted;
+					rii.m_numPrimsRendered[primIndex]  += numPrimsRendered;
+					rii.m_numInstances[primIndex]      += numInstances;
+					rii.m_numDrawIndirect[primIndex]   += numDrawIndirect;
+					rii.m_numIndices                   += numIndices;
 				}
 			}
 
-			if (wasCompute)
+			if (rii.m_wasCompute)
 			{
 				setViewType(viewName, "C");
 				BGFX_D3D11_PROFILER_END();
@@ -8459,7 +8439,7 @@ namespace bgfx { namespace d3d11
 				invalidateCompute();
 			}
 
-			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS);
+			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 
 			if (0 < _render->m_numRenderItems)
@@ -8473,7 +8453,7 @@ namespace bgfx { namespace d3d11
 				capture();
 				captureElapsed += bx::getHPCounter();
 
-				profiler.end();
+				profiler.end(_render->m_numRenderItems);
 			}
 		}
 
@@ -8513,13 +8493,13 @@ namespace bgfx { namespace d3d11
 		perfStats.gpuTimeBegin  = result.m_begin;
 		perfStats.gpuTimeEnd    = result.m_end;
 		perfStats.gpuTimerFreq  = result.m_frequency;
-		perfStats.numDraw       = statsKeyType[0];
-		perfStats.numCompute    = statsKeyType[1];
+		perfStats.numDraw       = rii.m_numKeyType[0];
+		perfStats.numCompute    = rii.m_numKeyType[1];
 		perfStats.numBlit       = _render->m_numBlitItems;
 		perfStats.numBlitRepack = _render->m_numBlitRepack;
 		perfStats.maxGpuLatency = maxGpuLatency;
 		perfStats.gpuFrameNum   = result.m_frameNum;
-		bx::memCopy(perfStats.numPrims, statsNumPrimsRendered, sizeof(perfStats.numPrims) );
+		bx::memCopy(perfStats.numPrims, rii.m_numPrimsRendered, sizeof(perfStats.numPrims) );
 		m_nvapi.getMemoryInfo(perfStats.gpuMemoryUsed, perfStats.gpuMemoryMax);
 
 		LatencyReport latencyReport;
@@ -8603,8 +8583,8 @@ namespace bgfx { namespace d3d11
 				double elapsedCpuMs = double(frameTime)*toMs;
 				tvm.printf(10, pos++, 0x8b, "    Submitted: %5d (draw %5d, compute %4d) / Binds: %4d / CPU %7.4f [ms] %c GPU %7.4f [ms] (latency %d) "
 					, _render->m_numRenderItems
-					, statsKeyType[0]
-					, statsKeyType[1]
+					, rii.m_numKeyType[0]
+					, rii.m_numKeyType[1]
 					, _render->m_numRenderBinds
 					, elapsedCpuMs
 					, elapsedCpuMs > maxGpuElapsed ? '>' : '<'
@@ -8618,10 +8598,10 @@ namespace bgfx { namespace d3d11
 				{
 					tvm.printf(10, pos++, 0x8b, "   %10s: %7d (#inst: %5d), submitted: %7d, indirect %7d"
 						, getName(Topology::Enum(ii) )
-						, statsNumPrimsRendered[ii]
-						, statsNumInstances[ii]
-						, statsNumPrimsSubmitted[ii]
-						, statsNumDrawIndirect[ii]
+						, rii.m_numPrimsRendered[ii]
+						, rii.m_numInstances[ii]
+						, rii.m_numPrimsSubmitted[ii]
+						, rii.m_numDrawIndirect[ii]
 						);
 				}
 
@@ -8630,7 +8610,7 @@ namespace bgfx { namespace d3d11
 					tvm.printf(tvm.m_width-27, 0, 0x4f, " [F11 - RenderDoc capture] ");
 				}
 
-				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", statsNumIndices);
+				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", rii.m_numIndices);
 				tvm.printf(10, pos++, 0x8b, "     DVB size: %7d ", _render->m_vboffset);
 				tvm.printf(10, pos++, 0x8b, "     DIB size: %7d ", _render->m_iboffset);
 
