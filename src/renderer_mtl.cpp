@@ -660,16 +660,17 @@ BX_PRAGMA_DIAGNOSTIC_POP();
 					;
 			}
 
-			if (true
-			&&  storage
-			&&  MTL::ReadWriteTextureTierNone != tfi.rwTier
-			&&  tfi.rwTier <= m_rwTier
-			   )
+			if (storage)
 			{
-				caps |= 0
-					| BGFX_CAPS_FORMAT_TEXTURE_IMAGE_READ
-					| BGFX_CAPS_FORMAT_TEXTURE_IMAGE_WRITE
-					;
+				caps |= BGFX_CAPS_FORMAT_TEXTURE_IMAGE_WRITE;
+
+				if (true
+				&&  MTL::ReadWriteTextureTierNone != tfi.rwTier
+				&&  tfi.rwTier <= m_rwTier
+				   )
+				{
+					caps |= BGFX_CAPS_FORMAT_TEXTURE_IMAGE_READ;
+				}
 			}
 			else if (TextureFormat::RG11B10F == _fmt)
 			{
