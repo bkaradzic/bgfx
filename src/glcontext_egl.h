@@ -65,7 +65,10 @@ namespace bgfx { namespace gl
 
 		uint64_t getCaps() const;
 		SwapChainGL* createSwapChain(void* _nwh, int32_t _width, int32_t _height);
-		bool setWindow(SwapChainGL* _swapChain, void* _nwh);
+#	if BX_PLATFORM_ANDROID
+		enum class WindowChange { Failed, Unchanged, Changed };
+		WindowChange setWindow(SwapChainGL* _swapChain, void* _nwh);
+#	endif
 		void destroySwapChain(SwapChainGL*  _swapChain);
 		void swap(SwapChainGL* _swapChain = NULL, bool _vsync = true);
 		void makeCurrent(SwapChainGL* _swapChain = NULL);

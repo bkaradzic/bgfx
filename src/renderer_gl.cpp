@@ -4134,12 +4134,12 @@ namespace bgfx { namespace gl
 				}
 
 				FrameBufferGL& fb = m_frameBuffers[_handle.idx];
-				if (!m_glctx.setWindow(fb.m_swapChain, _nwh) )
+				const auto change = m_glctx.setWindow(fb.m_swapChain, _nwh);
+				if (GlContext::WindowChange::Changed == change)
 				{
-					return false;
+					fb.m_needPresent = false;
 				}
-				fb.m_needPresent = false;
-				return true;
+				return GlContext::WindowChange::Failed != change;
 			}
 			return false;
 		}

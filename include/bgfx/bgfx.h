@@ -4789,6 +4789,7 @@ namespace bgfx
 	/// Bind a native window to a secondary swap chain created with a NULL nwh.
 	/// Pass NULL to detach and discard any pending presentation. Keep nwh NULL
 	/// in updateSwapChain. After a successful detach the old window can be released.
+	/// Detach before binding a different window. Rebinding the same window is a no-op.
 	///
 	/// @param[in] _handle Window frame buffer handle.
 	/// @param[in] _nwh Native window handle or NULL to detach.

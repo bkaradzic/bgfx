@@ -4102,6 +4102,7 @@ extern fn RenderFrame render_frame(int _msecs) @cname("bgfx_render_frame");
 // Bind a native window to a secondary swap chain created with a NULL nwh.
 // Pass NULL to detach and discard any pending presentation. Keep nwh NULL
 // in updateSwapChain. After a successful detach the old window can be released.
+// Detach before binding a different window. Rebinding the same window is a no-op.
 // 
 // @warning Call only on the render thread between renderFrame calls, after
 //   the frame creating the swap chain has been processed.
