@@ -3035,6 +3035,7 @@ public static partial class bgfx
 		public long gpuTimeBegin;
 		public long gpuTimeEnd;
 		public uint gpuFrameNum;
+		public uint numCalls;
 	}
 	
 	public unsafe struct EncoderStats

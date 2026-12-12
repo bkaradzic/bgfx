@@ -1984,6 +1984,7 @@ pub const Init = extern struct {
         gpuTimeBegin: i64,
         gpuTimeEnd: i64,
         gpuFrameNum: u32,
+        numCalls: u32,
     };
 
     pub const EncoderStats = extern struct {

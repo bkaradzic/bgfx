@@ -10184,7 +10184,6 @@ namespace bgfx { namespace gl
 
 		ProgramHandle currentProgram = BGFX_INVALID_HANDLE;
 		ProgramHandle boundProgram   = BGFX_INVALID_HANDLE;
-		SortKey key;
 		uint16_t view = UINT16_MAX;
 		const View* renderView = &_render->view(0);
 		char viewName[BGFX_CONFIG_MAX_VIEW_NAME] = "";
@@ -10209,6 +10208,7 @@ namespace bgfx { namespace gl
 
 		UniformCacheState ucs(_render);
 		BlitState bs(_render);
+		RenderItemIterator rii(_render);
 
 		int32_t resolutionHeight = _render->m_mainSwapChain.height;
 		uint32_t blendFactor = 0;
@@ -10236,11 +10236,7 @@ namespace bgfx { namespace gl
 			: GL_FILL
 			) );
 
-		bool wasCompute     = false;
-		bool viewHasScissor = false;
 		bool ndcFlipRectY   = true;
-		Rect viewScissorRect;
-		viewScissorRect.clear();
 		uint16_t discardFlags = BGFX_CLEAR_NONE;
 		uint64_t ndcFrontCcw  = 0;
 		uint64_t stateMask    = UINT64_MAX;
@@ -10252,12 +10248,6 @@ namespace bgfx { namespace gl
 			||  m_gles31Support
 			;
 		const uint32_t maxComputeBindings = g_caps.limits.maxComputeBindings;
-
-		uint32_t statsNumPrimsSubmitted[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumPrimsRendered[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumInstances[BX_COUNTOF(s_primInfo)] = {};
-		uint32_t statsNumIndices = 0;
-		uint32_t statsKeyType[2] = {};
 
 		Profiler<TimerQueryGL> profiler(
 			  _render
@@ -10275,23 +10265,14 @@ namespace bgfx { namespace gl
 			GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, m_msaaBackBufferFbo) );
 
 			viewState.m_rect = _render->view(0).m_rect;
-			int32_t numItems = _render->m_numRenderItems;
 
-			for (int32_t item = 0; item < numItems;)
+			while (rii.next() )
 			{
-				const uint64_t encodedKey = _render->m_sortKeys[item];
-				const bool isCompute = key.decode(encodedKey, _render->m_viewRemap);
-				statsKeyType[isCompute]++;
-
-				const bool viewChanged = 0
-					|| key.m_view != view
-					|| item == numItems
-					;
-
-				const uint32_t itemIdx       = _render->m_sortValues[item];
-				const RenderItem& renderItem = _render->m_renderItem[itemIdx];
-				const RenderBind& renderBind = _render->m_renderBind[isCompute ? renderItem.compute.m_bindIdx : renderItem.draw.m_bindIdx];
-				++item;
+				const SortKey&    key         = rii.m_key;
+				const bool        isCompute   = rii.m_isCompute;
+				const bool        viewChanged = rii.m_viewChanged;
+				const RenderItem& renderItem  = *rii.m_renderItem;
+				const RenderBind& renderBind  = *rii.m_renderBind;
 
 				if (viewChanged)
 				{
@@ -10302,15 +10283,15 @@ namespace bgfx { namespace gl
 
 					resolveFrameBuffer(renderView->m_fbh);
 
-					if (item > 1)
+					if (0 < rii.m_item)
 					{
-						profiler.end();
+						profiler.end(rii.m_item);
 					}
 
 					BGFX_GL_PROFILER_END();
 
-					profiler.blit(this, bs, view);
-					profiler.begin(view, isCompute ? ViewStatsType::Compute : ViewStatsType::Draw);
+					profiler.blit(this, bs, view, rii.m_item);
+					profiler.begin(view, isCompute ? ViewStatsType::Compute : ViewStatsType::Draw, rii.m_item);
 
 					submitUniformCache(ucs, view);
 					submitBlit(bs, view);
@@ -10375,8 +10356,8 @@ namespace bgfx { namespace gl
 					const Rect& clippedRect = renderView->m_clippedRect;
 
 					const Rect& scissorRect = renderView->m_scissor;
-					viewHasScissor  = !scissorRect.isZero();
-					viewScissorRect = viewHasScissor ? scissorRect : clippedRect;
+					rii.m_viewHasScissor  = !scissorRect.isZero();
+					rii.m_viewScissorRect = rii.m_viewHasScissor ? scissorRect : clippedRect;
 
 					m_resolveArea.expand(Rect(
 						  clippedRect.m_x
@@ -10416,9 +10397,9 @@ namespace bgfx { namespace gl
 
 				if (isCompute)
 				{
-					if (!wasCompute)
+					if (!rii.m_wasCompute)
 					{
-						wasCompute = true;
+						rii.m_wasCompute = true;
 
 						setViewType(viewName, "C");
 						BGFX_GL_PROFILER_END();
@@ -10576,13 +10557,13 @@ namespace bgfx { namespace gl
 					continue;
 				}
 
-				bool resetState = viewChanged || wasCompute;
+				bool resetState = viewChanged || rii.m_wasCompute;
 
-				if (wasCompute)
+				if (rii.m_wasCompute)
 				{
-					wasCompute = false;
+					rii.m_wasCompute = false;
 
-					profiler.setType(ViewStatsType::Draw);
+					profiler.setType(ViewStatsType::Draw, rii.m_item);
 
 					setViewType(viewName, " ");
 					BGFX_GL_PROFILER_END();
@@ -10600,7 +10581,7 @@ namespace bgfx { namespace gl
 						;
 
 					if (occluded
-					||  _render->m_frameCache.isZeroArea(viewScissorRect, draw.m_scissor) )
+					||  _render->m_frameCache.isZeroArea(rii.m_viewScissorRect, draw.m_scissor) )
 					{
 						if (resetState)
 						{
@@ -10641,15 +10622,15 @@ namespace bgfx { namespace gl
 
 					if (UINT16_MAX == scissor)
 					{
-						if (viewHasScissor)
+						if (rii.m_viewHasScissor)
 						{
 							GL_CHECK(glEnable(GL_SCISSOR_TEST) );
-							GL_CHECK(glScissor(viewScissorRect.m_x
+							GL_CHECK(glScissor(rii.m_viewScissorRect.m_x
 								, ndcFlipRectY
-									? resolutionHeight-viewScissorRect.m_height-viewScissorRect.m_y
-									: viewScissorRect.m_y
-								, viewScissorRect.m_width
-								, viewScissorRect.m_height
+									? resolutionHeight-rii.m_viewScissorRect.m_height-rii.m_viewScissorRect.m_y
+									: rii.m_viewScissorRect.m_y
+								, rii.m_viewScissorRect.m_width
+								, rii.m_viewScissorRect.m_height
 								) );
 						}
 						else
@@ -10660,7 +10641,7 @@ namespace bgfx { namespace gl
 					else
 					{
 						Rect scissorRect;
-						scissorRect.setIntersect(viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
+						scissorRect.setIntersect(rii.m_viewScissorRect, _render->m_frameCache.m_rectCache.m_cache[scissor]);
 
 						GL_CHECK(glEnable(GL_SCISSOR_TEST) );
 						GL_CHECK(glScissor(scissorRect.m_x
@@ -11473,10 +11454,10 @@ namespace bgfx { namespace gl
 							m_occlusionQuery.end();
 						}
 
-						statsNumPrimsSubmitted[primIndex] += numPrimsSubmitted;
-						statsNumPrimsRendered[primIndex]  += numPrimsRendered;
-						statsNumInstances[primIndex]      += numInstances;
-						statsNumIndices += numIndices;
+						rii.m_numPrimsSubmitted[primIndex] += numPrimsSubmitted;
+						rii.m_numPrimsRendered[primIndex]  += numPrimsRendered;
+						rii.m_numInstances[primIndex]      += numInstances;
+						rii.m_numIndices += numIndices;
 					}
 				}
 			}
@@ -11488,14 +11469,14 @@ namespace bgfx { namespace gl
 				boundProgram = BGFX_INVALID_HANDLE;
 			}
 
-			if (wasCompute)
+			if (rii.m_wasCompute)
 			{
 				setViewType(viewName, "C");
 				BGFX_GL_PROFILER_END();
 				BGFX_GL_PROFILER_BEGIN(view, kColorCompute);
 			}
 
-			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS);
+			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 
 			blitMsaaFbo();
@@ -11511,7 +11492,7 @@ namespace bgfx { namespace gl
 				capture();
 				captureElapsed += bx::getHPCounter();
 
-				profiler.end();
+				profiler.end(_render->m_numRenderItems);
 			}
 
 			if (m_srgbWriteControlSupport)
@@ -11558,13 +11539,13 @@ namespace bgfx { namespace gl
 		perfStats.gpuTimeBegin  = result.m_begin;
 		perfStats.gpuTimeEnd    = result.m_end;
 		perfStats.gpuTimerFreq  = 1000000000;
-		perfStats.numDraw       = statsKeyType[0];
-		perfStats.numCompute    = statsKeyType[1];
+		perfStats.numDraw       = rii.m_numKeyType[0];
+		perfStats.numCompute    = rii.m_numKeyType[1];
 		perfStats.numBlit       = _render->m_numBlitItems;
 		perfStats.numBlitRepack = _render->m_numBlitRepack;
 		perfStats.maxGpuLatency = maxGpuLatency;
 		perfStats.gpuFrameNum   = result.m_frameNum;
-		bx::memCopy(perfStats.numPrims, statsNumPrimsRendered, sizeof(perfStats.numPrims) );
+		bx::memCopy(perfStats.numPrims, rii.m_numPrimsRendered, sizeof(perfStats.numPrims) );
 		perfStats.gpuMemoryMax  = -INT64_MAX;
 		perfStats.gpuMemoryUsed = -INT64_MAX;
 
@@ -11624,8 +11605,8 @@ namespace bgfx { namespace gl
 				double elapsedCpuMs = double(frameTime)*toMs;
 				tvm.printf(10, pos++, 0x8b, "    Submitted: %5d (draw %5d, compute %4d) / Binds: %4d / CPU %7.4f [ms] %c GPU %7.4f [ms] (latency %d) "
 					, _render->m_numRenderItems
-					, statsKeyType[0]
-					, statsKeyType[1]
+					, rii.m_numKeyType[0]
+					, rii.m_numKeyType[1]
 					, _render->m_numRenderBinds
 					, elapsedCpuMs
 					, elapsedCpuMs > elapsedGpuMs ? '>' : '<'
@@ -11635,13 +11616,13 @@ namespace bgfx { namespace gl
 				maxGpuLatency = 0;
 				maxGpuElapsed = 0.0;
 
-				for (uint32_t ii = 0; ii < BX_COUNTOF(s_primInfo); ++ii)
+				for (uint32_t ii = 0; ii < Topology::Count; ++ii)
 				{
 					tvm.printf(10, pos++, 0x8b, "   %10s: %7d (#inst: %5d), submitted: %7d "
 						, getName(Topology::Enum(ii) )
-						, statsNumPrimsRendered[ii]
-						, statsNumInstances[ii]
-						, statsNumPrimsSubmitted[ii]
+						, rii.m_numPrimsRendered[ii]
+						, rii.m_numInstances[ii]
+						, rii.m_numPrimsSubmitted[ii]
 						);
 				}
 
@@ -11650,7 +11631,7 @@ namespace bgfx { namespace gl
 					tvm.printf(tvm.m_width-27, 0, 0x4f, " [F11 - RenderDoc capture] ");
 				}
 
-				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", statsNumIndices);
+				tvm.printf(10, pos++, 0x8b, "      Indices: %7d ", rii.m_numIndices);
 				tvm.printf(10, pos++, 0x8b, "     DVB size: %7d ", _render->m_vboffset);
 				tvm.printf(10, pos++, 0x8b, "     DIB size: %7d ", _render->m_iboffset);
 

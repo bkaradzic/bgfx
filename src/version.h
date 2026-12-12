@@ -9,5 +9,5 @@
  *
  */
 
-#define BGFX_REV_NUMBER 9679
-#define BGFX_REV_SHA1   "0768f33dd73bfe8c87a6893419fe2c0e2b54f35b"
+#define BGFX_REV_NUMBER 9684
+#define BGFX_REV_SHA1   "9ab3cc25dd2a027a4bc89da850e9a6f1bef9ae81"

@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(175)
+version(176)
 
 typedef "bool"
 typedef "char"
@@ -1335,6 +1335,7 @@ struct.ViewStats { section = "Statistics" }
 	.gpuTimeBegin   "int64_t"             --- GPU begin time.
 	.gpuTimeEnd     "int64_t"             --- GPU end time.
 	.gpuFrameNum    "uint32_t"            --- Frame which generated gpuTimeBegin, gpuTimeEnd.
+	.numCalls       "uint32_t"            --- Number of blits, compute dispatches or draw calls submitted to the view, by type.
 
 --- Encoder stats.
 struct.EncoderStats { section = "Statistics" }

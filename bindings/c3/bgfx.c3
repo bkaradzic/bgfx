@@ -2361,6 +2361,8 @@ struct ViewStats
 	long gpuTimeEnd;
 	// Frame which generated gpuTimeBegin, gpuTimeEnd.
 	uint gpuFrameNum;
+	// Number of blits, compute dispatches or draw calls submitted to the view, by type.
+	uint numCalls;
 }
 
 // Encoder stats.
