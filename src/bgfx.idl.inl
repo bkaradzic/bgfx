@@ -1175,6 +1175,12 @@ BGFX_C_API bgfx_render_frame_t bgfx_render_frame(int32_t _msecs)
 	return (bgfx_render_frame_t)bgfx::renderFrame(_msecs);
 }
 
+BGFX_C_API bool bgfx_set_swap_chain_window(bgfx_frame_buffer_handle_t _handle, void* _nwh)
+{
+	union { bgfx_frame_buffer_handle_t c; bgfx::FrameBufferHandle cpp; } handle = { _handle };
+	return bgfx::setSwapChainWindow(handle.cpp, _nwh);
+}
+
 BGFX_C_API const bgfx_internal_data_t* bgfx_get_internal_data(void)
 {
 	return (const bgfx_internal_data_t*)bgfx::getInternalData();
@@ -1689,6 +1695,7 @@ BGFX_C_API bgfx_interface_vtbl_t* bgfx_get_interface(uint32_t _version)
 			bgfx_encoder_blit_from_buffer,
 			bgfx_request_screen_shot,
 			bgfx_render_frame,
+			bgfx_set_swap_chain_window,
 			bgfx_get_internal_data,
 			bgfx_set_marker,
 			bgfx_set_state,

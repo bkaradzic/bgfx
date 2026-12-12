@@ -3375,6 +3375,15 @@ def bgfx_request_screen_shot(_handle: FrameBufferHandle, _filePath: Optional[byt
 # 
 def bgfx_render_frame(_msecs: int, /) -> int: ...
 
+# Bind a native window to a secondary swap chain created with a NULL nwh.
+# Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+# in updateSwapChain. After a successful detach the old window can be released.
+# 
+# @warning Call only on the render thread between renderFrame calls, after
+#   the frame creating the swap chain has been processed.
+# 
+def bgfx_set_swap_chain_window(_handle: FrameBufferHandle, _nwh: Any, /) -> bool: ...
+
 # Get internal data for interop.
 # 
 # @attention It's expected you understand some bgfx internals before you

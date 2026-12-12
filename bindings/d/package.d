@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 176;
+enum uint apiVersion = 177;
 
 alias ViewID = ushort;
 
@@ -4265,6 +4265,20 @@ mixin(joinFnBinds((){
 			msecs = Timeout in milliseconds.
 		*/
 		{q{RenderFrame}, q{renderFrame}, q{int msecs=-1}, ext: `C++, "bgfx"`},
+		
+		/**
+		* Bind a native window to a secondary swap chain created with a NULL nwh.
+		* Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+		* in updateSwapChain. After a successful detach the old window can be released.
+		* 
+		* Warning: Call only on the render thread between renderFrame calls, after
+		*   the frame creating the swap chain has been processed.
+		* 
+		Params:
+			handle = Window frame buffer handle.
+			nwh = Native window handle or NULL to detach.
+		*/
+		{q{bool}, q{setSwapChainWindow}, q{FrameBufferHandle handle, void* nwh}, ext: `C++, "bgfx"`},
 		
 		/**
 		* Get internal data for interop.

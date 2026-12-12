@@ -4495,6 +4495,20 @@ pub inline fn renderFrame(_msecs: i32) RenderFrame {
 }
 extern fn bgfx_render_frame(_msecs: i32) RenderFrame;
 
+/// Bind a native window to a secondary swap chain created with a NULL nwh.
+/// Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+/// in updateSwapChain. After a successful detach the old window can be released.
+/// 
+/// @warning Call only on the render thread between renderFrame calls, after
+///   the frame creating the swap chain has been processed.
+/// 
+/// <param name="_handle">Window frame buffer handle.</param>
+/// <param name="_nwh">Native window handle or NULL to detach.</param>
+pub inline fn setSwapChainWindow(_handle: FrameBufferHandle, _nwh: ?*anyopaque) bool {
+    return bgfx_set_swap_chain_window(_handle, _nwh);
+}
+extern fn bgfx_set_swap_chain_window(_handle: FrameBufferHandle, _nwh: ?*anyopaque) bool;
+
 /// Get internal data for interop.
 /// 
 /// @attention It's expected you understand some bgfx internals before you

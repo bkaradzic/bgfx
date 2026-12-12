@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(176)
+version(177)
 
 typedef "bool"
 typedef "char"
@@ -3577,6 +3577,18 @@ func.renderFrame { section = "Platform specific" }
 	"RenderFrame::Enum" --- Current renderer context state. See: `bgfx::RenderFrame`.
 	.msecs "int32_t"    --- Timeout in milliseconds.
 	{ default = -1 }
+
+--- Bind a native window to a secondary swap chain created with a NULL nwh.
+--- Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+--- in updateSwapChain. After a successful detach the old window can be released.
+---
+--- @warning Call only on the render thread between renderFrame calls, after
+---   the frame creating the swap chain has been processed.
+---
+func.setSwapChainWindow { section = "Platform specific" }
+	"bool"                      --- True on success. False if unsupported or the binding failed.
+	.handle "FrameBufferHandle" --- Window frame buffer handle.
+	.nwh    "void*"             --- Native window handle or NULL to detach.
 
 --- Get internal data for interop.
 ---

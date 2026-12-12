@@ -209,7 +209,13 @@ WL_EGL_IMPORT
 
 			if (EGLNativeWindowType(0) == _nwh)
 			{
+#	if BX_PLATFORM_ANDROID
+				// Keep a drawable for queued work after the native window goes away.
+				const EGLint attrs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+				m_pbuffer = m_surface = eglCreatePbufferSurface(m_display, _config, attrs);
+#	else
 				m_surface = eglCreatePbufferSurface(m_display, _config, NULL);
+#	endif // BX_PLATFORM_ANDROID
 			}
 			else
 			{
@@ -250,6 +256,10 @@ WL_EGL_IMPORT
 			EGL_CHECK(eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) );
 			EGL_CHECK(eglDestroyContext(m_display, m_context) );
 			EGL_CHECK(eglDestroySurface(m_display, m_surface) );
+			if (EGL_NO_SURFACE != m_pbuffer && m_surface != m_pbuffer)
+			{
+				EGL_CHECK(eglDestroySurface(m_display, m_pbuffer) );
+			}
 #	if BX_PLATFORM_LINUX
 			if (m_eglWindow)
 			{
@@ -266,13 +276,17 @@ WL_EGL_IMPORT
 
 		void swapBuffers()
 		{
-			EGL_CHECK(eglSwapBuffers(m_display, m_surface) );
+			if (m_surface != m_pbuffer)
+			{
+				EGL_CHECK(eglSwapBuffers(m_display, m_surface) );
+			}
 		}
 
 		EGLNativeWindowType m_nwh;
 		EGLContext m_context;
 		EGLDisplay m_display;
 		EGLSurface m_surface;
+		EGLSurface m_pbuffer = EGL_NO_SURFACE;
 #	if BX_PLATFORM_LINUX
 		wl_egl_window *m_eglWindow;
 #	endif
@@ -1141,6 +1155,54 @@ WL_EGL_IMPORT
 	{
 		return BX_NEW_PTR(g_allocatorBlk, SwapChainGL)(m_display, m_config, m_context, (EGLNativeWindowType)_nwh, _width, _height);
 	}
+
+#	if BX_PLATFORM_ANDROID
+	bool GlContext::setWindow(SwapChainGL* _swapChain, void* _nwh)
+	{
+		SwapChainGL& sc = *_swapChain;
+		if (EGL_NO_SURFACE == sc.m_pbuffer)
+		{
+			return false;
+		}
+
+		EGLNativeWindowType nwh = (EGLNativeWindowType)_nwh;
+		if (sc.m_nwh == nwh)
+		{
+			return true;
+		}
+
+		makeCurrent(NULL);
+		// EGL defers destruction of a current surface. Never acknowledge such a detach.
+		if (sc.m_surface == eglGetCurrentSurface(EGL_DRAW)
+		||  sc.m_surface == eglGetCurrentSurface(EGL_READ) )
+		{
+			return false;
+		}
+
+		EGLSurface next = sc.m_pbuffer;
+		if (NULL != nwh)
+		{
+			next = eglCreateWindowSurface(m_display, m_config, nwh, NULL);
+			if (EGL_NO_SURFACE == next)
+			{
+				return false;
+			}
+		}
+		if (sc.m_surface != sc.m_pbuffer && !eglDestroySurface(m_display, sc.m_surface) )
+		{
+			if (next != sc.m_pbuffer)
+			{
+				eglDestroySurface(m_display, next);
+			}
+			return false;
+		}
+
+		sc.m_nwh = nwh;
+		sc.m_surface = next;
+		sc.m_swapInterval = -1;
+		return true;
+	}
+#	endif // BX_PLATFORM_ANDROID
 
 	void GlContext::destroySwapChain(SwapChainGL* _swapChain)
 	{

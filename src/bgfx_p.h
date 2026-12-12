@@ -6035,6 +6035,8 @@ namespace bgfx
 		virtual void createFrameBuffer(FrameBufferHandle _handle, uint8_t _num, const Attachment* _attachment) = 0;
 		virtual void createFrameBuffer(FrameBufferHandle _handle, const SwapChain& _desc) = 0;
 
+		virtual bool setSwapChainWindow(FrameBufferHandle, void*) { return false; }
+
 		virtual void resizeFrameBuffer(FrameBufferHandle _handle, const SwapChain& _desc)
 		{
 			destroyFrameBuffer(_handle);

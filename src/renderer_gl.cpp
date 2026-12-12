@@ -4123,6 +4123,28 @@ namespace bgfx { namespace gl
 			m_frameBuffers.alloc(_handle.idx).create(denseIdx, _desc);
 		}
 
+#if BX_PLATFORM_ANDROID
+		bool setSwapChainWindow(FrameBufferHandle _handle, void* _nwh) override
+		{
+			for (uint32_t ii = 1; ii < m_numWindows; ++ii)
+			{
+				if (m_windows[ii].idx != _handle.idx)
+				{
+					continue;
+				}
+
+				FrameBufferGL& fb = m_frameBuffers[_handle.idx];
+				if (!m_glctx.setWindow(fb.m_swapChain, _nwh) )
+				{
+					return false;
+				}
+				fb.m_needPresent = false;
+				return true;
+			}
+			return false;
+		}
+#endif // BX_PLATFORM_ANDROID
+
 		void resizeFrameBuffer(FrameBufferHandle _handle, const SwapChain& _desc) override
 		{
 			m_frameBuffers[_handle.idx].update(_desc);

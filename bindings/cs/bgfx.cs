@@ -5589,6 +5589,23 @@ public static partial class bgfx
 	public static extern unsafe RenderFrame render_frame(int _msecs);
 	
 	/// <summary>
+	/// Bind a native window to a secondary swap chain created with a NULL nwh.
+	/// Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+	/// in updateSwapChain. After a successful detach the old window can be released.
+	/// 
+	/// @warning Call only on the render thread between renderFrame calls, after
+	///   the frame creating the swap chain has been processed.
+	/// 
+	/// </summary>
+	///
+	/// <param name="_handle">Window frame buffer handle.</param>
+	/// <param name="_nwh">Native window handle or NULL to detach.</param>
+	///
+	[DllImport(DllName, EntryPoint="bgfx_set_swap_chain_window", CallingConvention = CallingConvention.Cdecl)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	public static extern unsafe bool set_swap_chain_window(FrameBufferHandle _handle, void* _nwh);
+	
+	/// <summary>
 	/// Get internal data for interop.
 	/// 
 	/// @attention It's expected you understand some bgfx internals before you

@@ -1877,6 +1877,10 @@ def _bind(lib):
 	bgfx_render_frame = lib.bgfx_render_frame
 	bgfx_render_frame.argtypes = [ctypes.c_int32]
 	bgfx_render_frame.restype = ctypes.c_int
+	global bgfx_set_swap_chain_window
+	bgfx_set_swap_chain_window = lib.bgfx_set_swap_chain_window
+	bgfx_set_swap_chain_window.argtypes = [FrameBufferHandle, ctypes.c_void_p]
+	bgfx_set_swap_chain_window.restype = ctypes.c_bool
 	global bgfx_get_internal_data
 	bgfx_get_internal_data = lib.bgfx_get_internal_data
 	bgfx_get_internal_data.argtypes = []

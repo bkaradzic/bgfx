@@ -4067,6 +4067,22 @@ BGFX_C_API void bgfx_request_screen_shot(bgfx_frame_buffer_handle_t _handle, con
 BGFX_C_API bgfx_render_frame_t bgfx_render_frame(int32_t _msecs);
 
 /**
+ * Bind a native window to a secondary swap chain created with a NULL nwh.
+ * Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+ * in updateSwapChain. After a successful detach the old window can be released.
+ *
+ * @warning Call only on the render thread between renderFrame calls, after
+ *   the frame creating the swap chain has been processed.
+ *
+ * @param[in] _handle Window frame buffer handle.
+ * @param[in] _nwh Native window handle or NULL to detach.
+ *
+ * @returns True on success. False if unsupported or the binding failed.
+ *
+ */
+BGFX_C_API bool bgfx_set_swap_chain_window(bgfx_frame_buffer_handle_t _handle, void* _nwh);
+
+/**
  * Get internal data for interop.
  *
  * @attention It's expected you understand some bgfx internals before you
@@ -4922,6 +4938,7 @@ typedef enum bgfx_function_id
     BGFX_FUNCTION_ID_ENCODER_BLIT_FROM_BUFFER,
     BGFX_FUNCTION_ID_REQUEST_SCREEN_SHOT,
     BGFX_FUNCTION_ID_RENDER_FRAME,
+    BGFX_FUNCTION_ID_SET_SWAP_CHAIN_WINDOW,
     BGFX_FUNCTION_ID_GET_INTERNAL_DATA,
     BGFX_FUNCTION_ID_SET_MARKER,
     BGFX_FUNCTION_ID_SET_STATE,
@@ -5160,6 +5177,7 @@ struct bgfx_interface_vtbl
     void (*encoder_blit_from_buffer)(bgfx_encoder_t* _this, bgfx_view_id_t _id, const bgfx_texture_region_t * _dst, const bgfx_buffer_region_t * _src);
     void (*request_screen_shot)(bgfx_frame_buffer_handle_t _handle, const char* _filePath);
     bgfx_render_frame_t (*render_frame)(int32_t _msecs);
+    bool (*set_swap_chain_window)(bgfx_frame_buffer_handle_t _handle, void* _nwh);
     const bgfx_internal_data_t* (*get_internal_data)(void);
     void (*set_marker)(const char* _name, int32_t _len);
     void (*set_state)(uint64_t _state, uint32_t _rgba);

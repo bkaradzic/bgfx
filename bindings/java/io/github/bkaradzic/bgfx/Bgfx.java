@@ -397,6 +397,8 @@ public final class Bgfx {
 		"bgfx_request_screen_shot", FunctionDescriptor.ofVoid(FrameBufferHandle.LAYOUT, ValueLayout.ADDRESS));
 	static final MethodHandle MH_RENDER_FRAME = downcall(
 		"bgfx_render_frame", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+	static final MethodHandle MH_SET_SWAP_CHAIN_WINDOW = downcall(
+		"bgfx_set_swap_chain_window", FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, FrameBufferHandle.LAYOUT, ValueLayout.ADDRESS));
 	static final MethodHandle MH_GET_INTERNAL_DATA = downcall(
 		"bgfx_get_internal_data", FunctionDescriptor.of(ValueLayout.ADDRESS));
 	static final MethodHandle MH_SET_MARKER = downcall(
@@ -2626,6 +2628,27 @@ public final class Bgfx {
 	public static RenderFrame renderFrame(int _msecs) {
 		try {
 			return RenderFrame.fromValue((int) MH_RENDER_FRAME.invokeExact(_msecs));
+		} catch (Throwable ex) {
+			throw invocationFailure(ex);
+		}
+	}
+
+	/**
+	 * Bind a native window to a secondary swap chain created with a NULL nwh.
+	 * Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+	 * in updateSwapChain. After a successful detach the old window can be released.
+	 * <p>
+	 * <strong>Warning:</strong> Call only on the render thread between renderFrame calls, after
+	 *   the frame creating the swap chain has been processed.
+	 * @param _handle Window frame buffer handle.
+	 * @param _nwh Native window handle or NULL to detach.
+	 * @return True on success. False if unsupported or the binding failed.
+	 */
+	public static boolean setSwapChainWindow(FrameBufferHandle _handle, MemorySegment _nwh) {
+		try {
+			try (Arena arena = Arena.ofConfined()) {
+				return (boolean) MH_SET_SWAP_CHAIN_WINDOW.invokeExact(_handle.allocate(arena), address(_nwh));
+			}
 		} catch (Throwable ex) {
 			throw invocationFailure(ex);
 		}

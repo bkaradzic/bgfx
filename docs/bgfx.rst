@@ -226,6 +226,7 @@ It is only necessary to use these APIs in conjunction with creating windows.
     :members:
 
 .. doxygenfunction:: bgfx::renderFrame
+.. doxygenfunction:: bgfx::setSwapChainWindow
 .. doxygenfunction:: bgfx::getInternalData
 
 Miscellaneous

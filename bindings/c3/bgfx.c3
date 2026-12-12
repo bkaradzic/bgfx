@@ -4099,6 +4099,17 @@ extern fn void request_screen_shot(FrameBufferHandle _handle, ZString _filePath)
 // _msecs : `Timeout in milliseconds.`
 extern fn RenderFrame render_frame(int _msecs) @cname("bgfx_render_frame");
 
+// Bind a native window to a secondary swap chain created with a NULL nwh.
+// Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+// in updateSwapChain. After a successful detach the old window can be released.
+// 
+// @warning Call only on the render thread between renderFrame calls, after
+//   the frame creating the swap chain has been processed.
+// 
+// _handle : `Window frame buffer handle.`
+// _nwh : `Native window handle or NULL to detach.`
+extern fn bool set_swap_chain_window(FrameBufferHandle _handle, void* _nwh) @cname("bgfx_set_swap_chain_window");
+
 // Get internal data for interop.
 // 
 // @attention It's expected you understand some bgfx internals before you

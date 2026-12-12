@@ -4786,6 +4786,25 @@ namespace bgfx
 	///
 	RenderFrame::Enum renderFrame(int32_t _msecs = -1);
 
+	/// Bind a native window to a secondary swap chain created with a NULL nwh.
+	/// Pass NULL to detach and discard any pending presentation. Keep nwh NULL
+	/// in updateSwapChain. After a successful detach the old window can be released.
+	///
+	/// @param[in] _handle Window frame buffer handle.
+	/// @param[in] _nwh Native window handle or NULL to detach.
+	///
+	/// @returns True on success. False if unsupported or the binding failed.
+	///
+	/// @warning Call only on the render thread between renderFrame calls, after
+	///   the frame creating the swap chain has been processed.
+	///
+	/// @attention C99's equivalent binding is `bgfx_set_swap_chain_window`.
+	///
+	bool setSwapChainWindow(
+		  FrameBufferHandle _handle
+		, void* _nwh
+		);
+
 	/// Get internal data for interop.
 	///
 	/// @returns Internal data.

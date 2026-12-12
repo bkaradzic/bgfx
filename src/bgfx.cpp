@@ -2001,6 +2001,15 @@ namespace bgfx
 		}
 	}
 
+	bool setSwapChainWindow(FrameBufferHandle _handle, void* _nwh)
+	{
+		BGFX_CHECK_RENDER_THREAD();
+		return NULL != s_ctx
+			&& s_ctx->m_rendererInitialized
+			&& s_ctx->m_renderCtx->setSwapChainWindow(_handle, _nwh)
+			;
+	}
+
 	RenderFrame::Enum renderFrame(int32_t _msecs)
 	{
 		if constexpr (BX_ENABLED(BGFX_CONFIG_MULTITHREADED) )
