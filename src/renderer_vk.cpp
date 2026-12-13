@@ -12814,9 +12814,8 @@ VK_DESTROY
 
 	bool FrameBufferVK::isRenderable() const
 	{
-		return false
-			|| (NULL == m_nwh && m_currentFramebuffer != VK_NULL_HANDLE)
-			|| m_swapChain.m_needPresent
+		return m_currentFramebuffer != VK_NULL_HANDLE
+			&& (NULL == m_nwh || m_swapChain.m_needPresent)
 			;
 	}
 
