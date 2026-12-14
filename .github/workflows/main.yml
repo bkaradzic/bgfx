@@ -45,7 +45,8 @@ jobs:
         shell: bash
         run: |
           curl -sSL https://github.com/ccache/ccache/releases/download/v4.14.1/ccache-4.14.1-windows-x86_64.zip -o ccache.zip
-          unzip -q -j ccache.zip '*/ccache.exe' -d ccache-cl
+          mkdir ccache-cl
+          /c/Windows/System32/tar.exe -xf ccache.zip --strip-components=1 -C ccache-cl '*/ccache.exe'
           cp ccache-cl/ccache.exe ccache-cl/cl.exe
           echo '<Project><ItemDefinitionGroup><ClCompile><DebugInformationFormat>OldStyle</DebugInformationFormat></ClCompile></ItemDefinitionGroup></Project>' > Directory.Build.targets
       - name: Cache key
