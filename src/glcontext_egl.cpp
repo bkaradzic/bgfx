@@ -65,8 +65,19 @@ namespace bgfx { namespace gl
 EGL_IMPORT
 #undef EGL_IMPORT_FUNC
 
+#if BX_PLATFORM_LINUX
+	static void* s_eglDll = NULL;
+#endif // BX_PLATFORM_LINUX
+
 	void eglClose(void* _handle)
 	{
+#if BX_PLATFORM_LINUX
+		if (_handle == s_eglDll)
+		{
+			return;
+		}
+#endif // BX_PLATFORM_LINUX
+
 		bx::dlclose(_handle);
 
 #define EGL_IMPORT_FUNC(_proto, _func) _func = NULL
@@ -76,6 +87,13 @@ EGL_IMPORT
 
 	void* eglOpen()
 	{
+#if BX_PLATFORM_LINUX
+		if (NULL != s_eglDll)
+		{
+			return s_eglDll;
+		}
+#endif // BX_PLATFORM_LINUX
+
 		const char* eglDllName =
 #if BX_PLATFORM_LINUX
 			"libEGL.so.1"
@@ -107,6 +125,11 @@ EGL_IMPORT
 			eglClose(handle);
 			return NULL;
 		}
+
+#if BX_PLATFORM_LINUX
+		// glvnd and Mesa keep process-wide display state that becomes unreachable if libEGL is unloaded.
+		s_eglDll = handle;
+#endif // BX_PLATFORM_LINUX
 
 		return handle;
 	}
@@ -1235,6 +1258,11 @@ WL_EGL_IMPORT
 				if (NULL == _func)                                                       \
 				{                                                                        \
 					_func = bx::dlsym<_proto>(lib, #_import);                            \
+					if (NULL == _func                                                    \
+					&&  BX_IGNORE_C4127(_optional) )                                     \
+					{                                                                    \
+						_func = reinterpret_cast<_proto>(eglGetProcAddress(#_import) );  \
+					}                                                                    \
 					BX_TRACE("\t%p " #_func " (" #_import ")", _func);                   \
 					if (!BX_IGNORE_C4127(_optional)                                      \
 					&&  NULL == _func)                                                   \
