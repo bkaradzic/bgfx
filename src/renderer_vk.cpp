@@ -12816,6 +12816,12 @@ VK_DESTROY
 			m_currentFence = commandList.m_fence;
 
 			s_renderVK->m_occlusionQuery.reset(m_currentFrameInFlight, m_activeCommandBuffer);
+
+			for (TextureHandle th : m_external)
+			{
+				TextureVK& texture = s_renderVK->m_textures[th.idx];
+				texture.setState(m_activeCommandBuffer, texture.m_sampledLayout);
+			}
 		}
 
 		if (NULL != _outCommandBuffer)

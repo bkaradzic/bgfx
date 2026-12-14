@@ -3011,6 +3011,14 @@ namespace bgfx { namespace gl
 				||  s_extension[Extension::EXT_texture_view].m_supported
 				||  s_extension[Extension::OES_texture_view].m_supported)
 				{
+					if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
+					{
+						glTextureView = s_extension[Extension::EXT_texture_view].m_supported
+							? glTextureViewEXT
+							: glTextureViewOES
+							;
+					}
+
 					m_textureViewSupported = NULL != glTextureView;
 				}
 
@@ -6800,8 +6808,25 @@ namespace bgfx { namespace gl
 			m_flags |= BGFX_SAMPLER_INTERNAL_SHARED;
 
 			const TextureFormatInfo& tfi = s_textureFormat[m_textureFormat];
-			m_fmt  = srgb ? tfi.m_fmtSrgb : tfi.m_fmt;
-			m_type = tfi.m_type;
+			m_fmt         = srgb ? tfi.m_fmtSrgb         : tfi.m_fmt;
+			m_type        = tfi.m_type;
+			m_internalFmt = srgb ? tfi.m_internalFmtSrgb : tfi.m_internalFmt;
+
+			if (s_renderGL->m_textureViewSupported)
+			{
+				GLint immutable = GL_FALSE;
+				GL_CHECK(glBindTexture(_target, m_id) );
+				GL_CHECK(glGetTexParameteriv(_target, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable) );
+				m_immutableStorage = GL_TRUE == immutable;
+
+				if (m_immutableStorage
+				&&  NULL != glGetTexLevelParameteriv)
+				{
+					GLint internalFmt = GL_ZERO;
+					GL_CHECK(glGetTexLevelParameteriv(_target, 0, GL_TEXTURE_INTERNAL_FORMAT, &internalFmt) );
+					m_internalFmt = GLenum(internalFmt);
+				}
+			}
 
 			return true;
 		}
