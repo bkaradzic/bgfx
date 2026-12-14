@@ -25,7 +25,10 @@ BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wshadow")
 #include "l-smash/lsmash.h"
 BX_PRAGMA_DIAGNOSTIC_POP();
 
-#include <h264/h264.h>
+#include <mini_video/av1.h>
+#include <mini_video/h264.h>
+#include <mini_video/h265.h>
+#include <mini_video/vp9.h>
 
 struct VideoPlayer::Impl
 {
@@ -35,6 +38,7 @@ struct VideoPlayer::Impl
 		AnnexB,
 		Obu,
 		Ivf,
+		Mkv,
 	};
 
 	Container              container = Mp4;
@@ -108,102 +112,68 @@ namespace
 	const int64_t  kDefaultFrameUs   = 1000000 / 30;
 	const uint32_t kProbeSize        = 64;
 	const uint32_t kNalPeekSize      = 1024;
+	const uint32_t kVp9PeekSize      = 1;
 	const uint32_t kScanBufferSize   = 1 << 20;
 	const uint32_t kBoxHeaderSize    = 8;
 	const uint8_t  kH264NalUnitTypeMask = 0x1f;
 
-	namespace hevc
+	const uint32_t kHevcNalHeaderSize = 2;
+
+	h265::NAL_UNIT_TYPE hevcNalType(const uint8_t* _nal)
 	{
-		enum NalUnitType
-		{
-			BLA_W_LP   = 16,
-			BLA_N_LP   = 18,
-			IDR_W_RADL = 19,
-			IDR_N_LP   = 20,
-			CRA_NUT    = 21,
-			RSV_IRAP_VCL23 = 23,
-			VPS_NUT    = 32,
-			SPS_NUT    = 33,
-			PPS_NUT    = 34,
-			AUD_NUT    = 35,
-			PREFIX_SEI_NUT = 39,
-			SUFFIX_SEI_NUT = 40,
-		};
-
-		const uint32_t kNalHeaderSize   = 2;
-		const uint32_t kMaxSpsCount     = 16;
-		const uint32_t kMaxPpsCount     = 64;
-		const uint32_t kMaxSubLayers    = 7;
-		const uint32_t kMaxStRefPicSets = 64;
-
-		inline uint8_t getNalUnitType(const uint8_t* _nal)
-		{
-			return (_nal[0] >> 1) & 0x3f;
-		}
-
-		inline bool isVcl(uint8_t _type)
-		{
-			return bx::isInRange(_type, 0, CRA_NUT);
-		}
-
-		inline bool isIrap(uint8_t _type)
-		{
-			return bx::isInRange(_type, BLA_W_LP, RSV_IRAP_VCL23);
-		}
-
-		inline bool isIdr(uint8_t _type)
-		{
-			return IDR_W_RADL == _type || IDR_N_LP == _type;
-		}
-
-		inline bool isIdrOrBla(uint8_t _type)
-		{
-			return bx::isInRange(_type, BLA_W_LP, IDR_N_LP);
-		}
-
-		inline bool isParameterSet(uint8_t _type)
-		{
-			return bx::isInRange(_type, VPS_NUT, PPS_NUT);
-		}
+		return h265::NAL_UNIT_TYPE( (_nal[0] >> 1) & 0x3f);
 	}
 
-	namespace av1
+	bool hevcIsParameterSet(h265::NAL_UNIT_TYPE _type)
 	{
-		enum ObuType
-		{
-			OBU_SEQUENCE_HEADER    = 1,
-			OBU_TEMPORAL_DELIMITER = 2,
-			OBU_FRAME_HEADER       = 3,
-			OBU_FRAME              = 6,
-		};
+		return bx::isInRange(_type, h265::NAL_UNIT_TYPE_VPS, h265::NAL_UNIT_TYPE_PPS);
+	}
 
-		enum FrameType
-		{
-			KEY_FRAME = 0,
-		};
+	bool hevcStartsGop(h265::NAL_UNIT_TYPE _type)
+	{
+		return h265::is_idr(_type) || h265::is_bla(_type);
+	}
 
-		enum Profile
-		{
-			PROFILE_MAIN         = 0,
-			PROFILE_HIGH         = 1,
-			PROFILE_PROFESSIONAL = 2,
-		};
-
-		const uint32_t kObuTypeShift          = 3;
-		const uint8_t  kObuTypeMask           = 0xf;
-		const uint8_t  kObuExtensionFlag      = 0x4;
-		const uint8_t  kObuHasSizeField       = 0x2;
-		const uint32_t kObuHeaderMaxSize      = 16;
-		const uint32_t kMaxLeadingZeros       = 32;
-		const uint8_t  kLeb128ValueMask       = 0x7f;
-		const uint8_t  kLeb128ContinuationBit = 0x80;
-		const uint32_t kAv1CSize              = 4;
+	namespace obu
+	{
+		const uint32_t kHeaderMaxSize = 16;
+		const uint32_t kAv1CSize      = 4;
 	}
 
 	namespace ivf
 	{
 		const uint32_t kHeaderSize      = 32;
 		const uint32_t kFrameHeaderSize = 12;
+	}
+
+	namespace mkv
+	{
+		enum ElementId : uint32_t
+		{
+			Block            = 0xa1,
+			BlockGroup       = 0xa0,
+			Cluster          = 0x1f43b675,
+			ClusterTimestamp = 0xe7,
+			CodecId          = 0x86,
+			ContentEncodings = 0x6d80,
+			Ebml             = 0x1a45dfa3,
+			Info             = 0x1549a966,
+			Segment          = 0x18538067,
+			SimpleBlock      = 0xa3,
+			TimestampScale   = 0x2ad7b1,
+			TrackEntry       = 0xae,
+			TrackNumber      = 0xd7,
+			TrackType        = 0x83,
+			Tracks           = 0x1654ae6b,
+		};
+
+		const uint32_t kElementHeaderMaxSize = 12;
+		const uint32_t kBlockHeaderMaxSize   = 11;
+		const uint32_t kScanBufferSize       = 4 << 10;
+		const uint64_t kTimestampScale       = 1000000;
+		const uint64_t kMaxTimestamp         = uint64_t(1) << 48;
+		const uint64_t kTrackTypeVideo       = 1;
+		const uint8_t  kBlockLacingMask      = 0x06;
 	}
 
 	template <typename Ty>
@@ -563,29 +533,6 @@ namespace
 		return true;
 	}
 
-	struct HevcSps
-	{
-		bool     valid;
-		bool     separateColourPlane;
-		uint8_t  chromaFormatIdc;
-		uint8_t  bitDepth;
-		uint8_t  profile;
-		uint8_t  level;
-		uint16_t width;
-		uint16_t height;
-		uint32_t log2MaxPocLsb;
-		int64_t  frameUs;
-	};
-
-	struct HevcPps
-	{
-		bool     valid;
-		bool     dependentSliceSegments;
-		bool     outputFlagPresent;
-		uint32_t spsId;
-		uint32_t numExtraSliceHeaderBits;
-	};
-
 	struct HevcTables
 	{
 		HevcTables()
@@ -593,359 +540,144 @@ namespace
 			, prevPocLsb(0)
 			, firstPicture(true)
 		{
-			bx::memSet(sps, 0, sizeof(sps) );
-			bx::memSet(pps, 0, sizeof(pps) );
+			sps.setCount(h265::MAX_SPS_ID + 1);
+			pps.setCount(h265::MAX_PPS_ID + 1);
+			bx::memSet(sps.getPtr(), 0, sps.getCount() * sizeof(h265::SPS) );
+			bx::memSet(pps.getPtr(), 0, pps.getCount() * sizeof(h265::PPS) );
+			bx::memSet(spsValid, 0, sizeof(spsValid) );
+			bx::memSet(ppsValid, 0, sizeof(ppsValid) );
 		}
 
-		HevcSps sps[hevc::kMaxSpsCount];
-		HevcPps pps[hevc::kMaxPpsCount];
+		bx::ArrayT<h265::SPS> sps;
+		bx::ArrayT<h265::PPS> pps;
+		bool    spsValid[h265::MAX_SPS_ID + 1];
+		bool    ppsValid[h265::MAX_PPS_ID + 1];
 		int32_t prevPocMsb;
 		int32_t prevPocLsb;
 		bool    firstPicture;
 	};
 
-	void skipHevcProfileTierLevel(h264::Bitstream& _bs, uint32_t _maxSubLayersMinus1, uint8_t* _profile, uint8_t* _level)
+	bool hevcPictureSize(const h265::SPS& _sps, uint32_t& _width, uint32_t& _height)
 	{
-		_bs.u(2);
-		_bs.u(1);
-		const uint32_t profileIdc = _bs.u(5);
-		_bs.u(32);
-		_bs.u(32);
-		_bs.u(16);
-		const uint32_t levelIdc = _bs.u(8);
-
-		if (NULL != _profile)
-		{
-			*_profile = uint8_t(profileIdc);
-			*_level   = uint8_t(levelIdc);
-		}
-
-		bool subLayerProfilePresent[hevc::kMaxSubLayers] = {};
-		bool subLayerLevelPresent[hevc::kMaxSubLayers]   = {};
-
-		for (uint32_t ii = 0; ii < _maxSubLayersMinus1 && ii < hevc::kMaxSubLayers; ++ii)
-		{
-			subLayerProfilePresent[ii] = 0 != _bs.u1();
-			subLayerLevelPresent[ii]   = 0 != _bs.u1();
-		}
-
-		if (0 < _maxSubLayersMinus1)
-		{
-			for (uint32_t ii = _maxSubLayersMinus1; ii < 8; ++ii)
-			{
-				_bs.u(2);
-			}
-		}
-
-		for (uint32_t ii = 0; ii < _maxSubLayersMinus1 && ii < hevc::kMaxSubLayers; ++ii)
-		{
-			if (subLayerProfilePresent[ii])
-			{
-				_bs.u(32);
-				_bs.u(32);
-				_bs.u(24);
-			}
-
-			if (subLayerLevelPresent[ii])
-			{
-				_bs.u(8);
-			}
-		}
-	}
-
-	void skipHevcScalingListData(h264::Bitstream& _bs)
-	{
-		for (uint32_t sizeId = 0; sizeId < 4; ++sizeId)
-		{
-			for (uint32_t matrixId = 0; matrixId < 6; matrixId += 3 == sizeId ? 3 : 1)
-			{
-				if (0 == _bs.u1() )
-				{
-					_bs.ue();
-				}
-				else
-				{
-					const uint32_t coefNum = bx::min<uint32_t>(64, 1u << (4 + (sizeId << 1) ) );
-
-					if (1 < sizeId)
-					{
-						_bs.se();
-					}
-
-					for (uint32_t ii = 0; ii < coefNum; ++ii)
-					{
-						_bs.se();
-					}
-				}
-			}
-		}
-	}
-
-	void skipHevcStRefPicSet(h264::Bitstream& _bs, uint32_t _idx, uint32_t* _numDeltaPocs)
-	{
-		if (0 != _idx
-		&&  0 != _bs.u1() )
-		{
-			_bs.u1();
-			_bs.ue();
-
-			const uint32_t refIdx = _idx - 1;
-			uint32_t count = 0;
-
-			for (uint32_t jj = 0; jj <= _numDeltaPocs[refIdx]; ++jj)
-			{
-				const bool used     = 0 != _bs.u1();
-				const bool useDelta = used || 0 != _bs.u1();
-				count += useDelta ? 1 : 0;
-			}
-
-			_numDeltaPocs[_idx] = count;
-			return;
-		}
-
-		const uint32_t numNegative = _bs.ue();
-		const uint32_t numPositive = _bs.ue();
-
-		for (uint32_t ii = 0; ii < numNegative && ii < 64; ++ii)
-		{
-			_bs.ue();
-			_bs.u1();
-		}
-
-		for (uint32_t ii = 0; ii < numPositive && ii < 64; ++ii)
-		{
-			_bs.ue();
-			_bs.u1();
-		}
-
-		_numDeltaPocs[_idx] = bx::min<uint32_t>(numNegative + numPositive, 64);
-	}
-
-	bool parseHevcSps(const uint8_t* _rbsp, uint32_t _size, HevcSps& _out, uint32_t& _spsId)
-	{
-		h264::Bitstream bs;
-		bs.init(_rbsp + hevc::kNalHeaderSize, _size - hevc::kNalHeaderSize);
-
-		_out = {};
-
-		bs.u(4);
-		const uint32_t maxSubLayersMinus1 = bs.u(3);
-		bs.u1();
-		skipHevcProfileTierLevel(bs, maxSubLayersMinus1, &_out.profile, &_out.level);
-
-		_spsId = bs.ue();
-
-		const uint32_t chromaFormatIdc = bs.ue();
-		_out.chromaFormatIdc     = uint8_t(chromaFormatIdc);
-		_out.separateColourPlane = 3 == chromaFormatIdc && 0 != bs.u1();
-
-		const uint32_t width  = bs.ue();
-		const uint32_t height = bs.ue();
+		const uint32_t chromaFormatIdc = uint32_t(_sps.chroma_format_idc);
+		const uint32_t width           = uint32_t(_sps.pic_width_in_luma_samples);
+		const uint32_t height          = uint32_t(_sps.pic_height_in_luma_samples);
 
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
 
-		if (0 != bs.u1() )
+		if (0 != _sps.conformance_window_flag)
 		{
 			const uint32_t subWidthC  = (1 == chromaFormatIdc || 2 == chromaFormatIdc) ? 2 : 1;
 			const uint32_t subHeightC = 1 == chromaFormatIdc ? 2 : 1;
-			const uint32_t left   = bs.ue();
-			const uint32_t right  = bs.ue();
-			const uint32_t top    = bs.ue();
-			const uint32_t bottom = bs.ue();
-			cropX = (left + right)  * subWidthC;
-			cropY = (top  + bottom) * subHeightC;
+			cropX = uint32_t(_sps.conf_win_left_offset + _sps.conf_win_right_offset)  * subWidthC;
+			cropY = uint32_t(_sps.conf_win_top_offset  + _sps.conf_win_bottom_offset) * subHeightC;
 		}
 
-		_out.bitDepth = uint8_t(bs.ue() + 8);
-		bs.ue();
-		_out.log2MaxPocLsb = bs.ue() + 4;
-
-		const bool subLayerOrderingInfoPresent = 0 != bs.u1();
-
-		for (uint32_t ii = subLayerOrderingInfoPresent ? 0 : maxSubLayersMinus1; ii <= maxSubLayersMinus1; ++ii)
-		{
-			bs.ue();
-			bs.ue();
-			bs.ue();
-		}
-
-		bs.ue();
-		bs.ue();
-		bs.ue();
-		bs.ue();
-		bs.ue();
-		bs.ue();
-
-		if (0 != bs.u1()
-		&&  0 != bs.u1() )
-		{
-			skipHevcScalingListData(bs);
-		}
-
-		bs.u1();
-		bs.u1();
-
-		if (0 != bs.u1() )
-		{
-			bs.u(4);
-			bs.u(4);
-			bs.ue();
-			bs.ue();
-			bs.u1();
-		}
-
-		const uint32_t numStRefPicSets = bs.ue();
-
-		if (hevc::kMaxStRefPicSets < numStRefPicSets)
-		{
-			return false;
-		}
-
-		uint32_t numDeltaPocs[hevc::kMaxStRefPicSets] = {};
-
-		for (uint32_t ii = 0; ii < numStRefPicSets; ++ii)
-		{
-			skipHevcStRefPicSet(bs, ii, numDeltaPocs);
-		}
-
-		if (0 != bs.u1() )
-		{
-			const uint32_t numLongTerm = bs.ue();
-
-			for (uint32_t ii = 0; ii < numLongTerm && ii < 32; ++ii)
-			{
-				bs.u(int(_out.log2MaxPocLsb) );
-				bs.u1();
-			}
-		}
-
-		bs.u1();
-		bs.u1();
-
-		if (0 != bs.u1() )
-		{
-			if (0 != bs.u1() )
-			{
-				if (255 == bs.u(8) )
-				{
-					bs.u(16);
-					bs.u(16);
-				}
-			}
-
-			if (0 != bs.u1() )
-			{
-				bs.u1();
-			}
-
-			if (0 != bs.u1() )
-			{
-				bs.u(3);
-				bs.u1();
-
-				if (0 != bs.u1() )
-				{
-					bs.u(8);
-					bs.u(8);
-					bs.u(8);
-				}
-			}
-
-			if (0 != bs.u1() )
-			{
-				bs.ue();
-				bs.ue();
-			}
-
-			bs.u1();
-			bs.u1();
-			bs.u1();
-
-			if (0 != bs.u1() )
-			{
-				bs.ue();
-				bs.ue();
-				bs.ue();
-				bs.ue();
-			}
-
-			if (0 != bs.u1() )
-			{
-				const uint32_t numUnitsInTick = bs.u(32);
-				const uint32_t timeScale      = bs.u(32);
-
-				if (0 != numUnitsInTick
-				&&  0 != timeScale)
-				{
-					_out.frameUs = int64_t(1000000ull * uint64_t(numUnitsInTick) / uint64_t(timeScale) );
-				}
-			}
-		}
-
-		if (bs.eof()
+		if (3 < chromaFormatIdc
 		||  0 == width
 		||  0 == height
 		||  cropX >= width
-		||  cropY >= height)
+		||  cropY >= height
+		||  8 < uint32_t(_sps.bit_depth_luma_minus8)
+		||  12 < uint32_t(_sps.log2_max_pic_order_cnt_lsb_minus4) )
 		{
 			return false;
 		}
 
-		_out.width  = uint16_t(width  - cropX);
-		_out.height = uint16_t(height - cropY);
-		_out.valid  = true;
+		_width  = width  - cropX;
+		_height = height - cropY;
 
 		return true;
 	}
 
-	bool parseHevcPps(const uint8_t* _rbsp, uint32_t _size, HevcPps& _out, uint32_t& _ppsId)
+	int64_t hevcFrameUs(const h265::SPS& _sps)
 	{
-		h264::Bitstream bs;
-		bs.init(_rbsp + hevc::kNalHeaderSize, _size - hevc::kNalHeaderSize);
+		const auto& vui = _sps.vui;
 
-		_out = {};
+		if (0 == _sps.vui_parameters_present_flag
+		||  0 == vui.vui_timing_info_present_flag
+		||  0 == vui.vui_num_units_in_tick
+		||  0 == vui.vui_time_scale)
+		{
+			return 0;
+		}
 
-		_ppsId      = bs.ue();
-		_out.spsId  = bs.ue();
-		_out.dependentSliceSegments  = 0 != bs.u1();
-		_out.outputFlagPresent       = 0 != bs.u1();
-		_out.numExtraSliceHeaderBits = bs.u(3);
-		_out.valid = !bs.eof();
-
-		return _out.valid;
+		return int64_t(1000000ull * uint64_t(uint32_t(vui.vui_num_units_in_tick) ) / uint64_t(uint32_t(vui.vui_time_scale) ) );
 	}
 
-	bool parseHevcParameterSet(HevcTables& _tables, const uint8_t* _rbsp, uint32_t _size)
+	void noteHevcSps(Impl& _video, const h265::SPS& _sps)
 	{
-		if (_size <= hevc::kNalHeaderSize)
+		uint32_t width  = 0;
+		uint32_t height = 0;
+		hevcPictureSize(_sps, width, height);
+
+		_video.profile  = uint8_t(_sps.ptl.general_profile_idc);
+		_video.level    = uint8_t(_sps.ptl.general_level_idc);
+		_video.chroma   = chromaFromFormatIdc(uint32_t(_sps.chroma_format_idc) );
+		_video.bitDepth = uint8_t(_sps.bit_depth_luma_minus8 + 8);
+		_video.width    = uint16_t(width);
+		_video.height   = uint16_t(height);
+	}
+
+	bool readHevcSps(const uint8_t* _rbsp, uint32_t _size, h265::SPS& _out)
+	{
+		if (_size <= kHevcNalHeaderSize)
 		{
 			return false;
 		}
 
-		const uint8_t type = hevc::getNalUnitType(_rbsp);
+		h265::Bitstream bs;
+		bs.init(_rbsp + kHevcNalHeaderSize, _size - kHevcNalHeaderSize);
 
-		if (hevc::SPS_NUT == type)
+		_out = {};
+		h265::read_sps(&_out, &bs);
+
+		uint32_t width;
+		uint32_t height;
+
+		return true
+			&& uint32_t(_out.sps_seq_parameter_set_id) <= h265::MAX_SPS_ID
+			&& hevcPictureSize(_out, width, height)
+			;
+	}
+
+	bool parseHevcParameterSet(HevcTables& _tables, const uint8_t* _rbsp, uint32_t _size)
+	{
+		if (_size <= kHevcNalHeaderSize)
 		{
-			HevcSps  sps;
-			uint32_t id;
+			return false;
+		}
 
-			if (parseHevcSps(_rbsp, _size, sps, id)
-			&&  id < hevc::kMaxSpsCount)
+		const h265::NAL_UNIT_TYPE type = hevcNalType(_rbsp);
+
+		if (h265::NAL_UNIT_TYPE_SPS == type)
+		{
+			h265::SPS sps;
+
+			if (readHevcSps(_rbsp, _size, sps) )
 			{
-				_tables.sps[id] = sps;
+				const uint32_t id = uint32_t(sps.sps_seq_parameter_set_id);
+				_tables.sps[id]      = sps;
+				_tables.spsValid[id] = true;
 				return true;
 			}
 		}
-		else if (hevc::PPS_NUT == type)
+		else if (h265::NAL_UNIT_TYPE_PPS == type)
 		{
-			HevcPps  pps;
-			uint32_t id;
+			h265::Bitstream bs;
+			bs.init(_rbsp + kHevcNalHeaderSize, _size - kHevcNalHeaderSize);
 
-			if (parseHevcPps(_rbsp, _size, pps, id)
-			&&  id < hevc::kMaxPpsCount)
+			h265::PPS pps = {};
+			h265::read_pps(&pps, &bs);
+
+			const uint32_t id = uint32_t(pps.pps_pic_parameter_set_id);
+
+			if (id <= h265::MAX_PPS_ID
+			&&  uint32_t(pps.pps_seq_parameter_set_id) <= h265::MAX_SPS_ID)
 			{
-				_tables.pps[id] = pps;
+				_tables.pps[id]      = pps;
+				_tables.ppsValid[id] = true;
 				return true;
 			}
 		}
@@ -955,60 +687,40 @@ namespace
 
 	bool hevcSlicePoc(HevcTables& _tables, const uint8_t* _rbsp, uint32_t _size, int32_t& _poc)
 	{
-		const uint8_t type = hevc::getNalUnitType(_rbsp);
+		h265::Bitstream bs;
+		bs.init(_rbsp, _size);
 
-		h264::Bitstream bs;
-		bs.init(_rbsp + hevc::kNalHeaderSize, _size - hevc::kNalHeaderSize);
+		h265::NALHeader nal;
 
-		bs.u1();
-
-		if (hevc::isIrap(type) )
-		{
-			bs.u1();
-		}
-
-		const uint32_t ppsId = bs.ue();
-
-		if (hevc::kMaxPpsCount <= ppsId
-		||  !_tables.pps[ppsId].valid)
+		if (!h265::read_nal_header(&nal, &bs) )
 		{
 			return false;
 		}
 
-		const HevcPps& pps = _tables.pps[ppsId];
+		h265::SliceHeader sh = {};
 
-		if (hevc::kMaxSpsCount <= pps.spsId
-		||  !_tables.sps[pps.spsId].valid)
+		if (!h265::read_slice_header(&sh, &nal, _tables.pps.getPtr(), _tables.sps.getPtr(), &bs)
+		||  !_tables.ppsValid[sh.slice_pic_parameter_set_id])
 		{
 			return false;
 		}
 
-		const HevcSps& sps = _tables.sps[pps.spsId];
+		const uint32_t spsId = uint32_t(_tables.pps[sh.slice_pic_parameter_set_id].pps_seq_parameter_set_id);
 
-		for (uint32_t ii = 0; ii < pps.numExtraSliceHeaderBits; ++ii)
+		if (!_tables.spsValid[spsId])
 		{
-			bs.u1();
+			return false;
 		}
 
-		bs.ue();
+		const h265::SPS& sps = _tables.sps[spsId];
 
-		if (pps.outputFlagPresent)
-		{
-			bs.u1();
-		}
-
-		if (sps.separateColourPlane)
-		{
-			bs.u(2);
-		}
-
-		const int32_t maxPocLsb = 1 << sps.log2MaxPocLsb;
-		const int32_t pocLsb    = hevc::isIdr(type) ? 0 : int32_t(bs.u(int(sps.log2MaxPocLsb) ) );
+		const int32_t maxPocLsb = 1 << (sps.log2_max_pic_order_cnt_lsb_minus4 + 4);
+		const int32_t pocLsb    = int32_t(sh.slice_pic_order_cnt_lsb);
 
 		int32_t pocMsb;
 
-		if (hevc::isIdrOrBla(type)
-		|| (hevc::CRA_NUT == type && _tables.firstPicture) )
+		if (hevcStartsGop(nal.type)
+		|| (h265::NAL_UNIT_TYPE_CRA_NUT == nal.type && _tables.firstPicture) )
 		{
 			pocMsb = 0;
 		}
@@ -1036,281 +748,46 @@ namespace
 		return true;
 	}
 
-	struct Av1SequenceHeader
+	bool parseAv1SequenceHeader(const uint8_t* _data, uint32_t _size, av1::SequenceHeader& _out)
 	{
-		uint32_t maxWidth;
-		uint32_t maxHeight;
-		int64_t  frameUs;
-		uint8_t  profile;
-		uint8_t  levelIdx;
-		uint8_t  highBitdepth;
-		uint8_t  twelveBit;
-		uint8_t  monochrome;
-		uint8_t  subsamplingX;
-		uint8_t  subsamplingY;
-		uint8_t  reducedStillPictureHeader;
-	};
+		av1::Bitstream bs;
+		bs.init(_data, _size);
 
-	uint32_t uvlc(h264::Bitstream& _bs)
-	{
-		uint32_t leadingZeros = 0;
-
-		while (leadingZeros < av1::kMaxLeadingZeros
-		&&     0 == _bs.u1() )
-		{
-			++leadingZeros;
-		}
-
-		if (av1::kMaxLeadingZeros <= leadingZeros)
-		{
-			return UINT32_MAX;
-		}
-
-		return _bs.u(int(leadingZeros) ) + (1u << leadingZeros) - 1;
+		return av1::read_sequence_header(&_out, &bs);
 	}
 
-	bool parseAv1SequenceHeader(const uint8_t* _data, uint32_t _size, Av1SequenceHeader& _out)
+	int64_t av1FrameUs(const av1::SequenceHeader& _seq)
 	{
-		h264::Bitstream br;
-		br.init(_data, _size);
+		const auto& timing = _seq.timing_info;
 
-		_out = {};
-		_out.profile = uint8_t(br.u(3) );
-		br.u1();
-		_out.reducedStillPictureHeader = uint8_t(br.u1() );
-
-		bool     decoderModelInfoPresent = false;
-		uint32_t bufferDelayLength       = 0;
-
-		if (_out.reducedStillPictureHeader)
+		if (!_seq.timing_info_present_flag
+		||  0 == timing.num_units_in_display_tick
+		||  0 == timing.time_scale)
 		{
-			_out.levelIdx = uint8_t(br.u(5) );
-		}
-		else
-		{
-			if (0 != br.u1() )
-			{
-				const uint32_t numUnitsInDisplayTick = br.u(32);
-				const uint32_t timeScale             = br.u(32);
-				uint32_t ticksPerPicture = 1;
-
-				if (0 != br.u1() )
-				{
-					ticksPerPicture = uvlc(br) + 1;
-				}
-
-				if (0 != numUnitsInDisplayTick
-				&&  0 != timeScale)
-				{
-					_out.frameUs = int64_t(1000000ull * uint64_t(numUnitsInDisplayTick) * ticksPerPicture / uint64_t(timeScale) );
-				}
-
-				decoderModelInfoPresent = 0 != br.u1();
-
-				if (decoderModelInfoPresent)
-				{
-					bufferDelayLength = br.u(5) + 1;
-					br.u(32);
-					br.u(5);
-					br.u(5);
-				}
-			}
-
-			const bool     initialDisplayDelayPresent = 0 != br.u1();
-			const uint32_t numOperatingPoints         = br.u(5) + 1;
-
-			for (uint32_t ii = 0; ii < numOperatingPoints; ++ii)
-			{
-				br.u(12);
-				const uint32_t levelIdx = br.u(5);
-
-				if (7 < levelIdx)
-				{
-					br.u1();
-				}
-
-				if (0 == ii)
-				{
-					_out.levelIdx = uint8_t(levelIdx);
-				}
-
-				if (decoderModelInfoPresent
-				&&  0 != br.u1() )
-				{
-					br.u(int(bufferDelayLength) );
-					br.u(int(bufferDelayLength) );
-					br.u1();
-				}
-
-				if (initialDisplayDelayPresent
-				&&  0 != br.u1() )
-				{
-					br.u(4);
-				}
-			}
+			return 0;
 		}
 
-		const uint32_t widthBits  = br.u(4) + 1;
-		const uint32_t heightBits = br.u(4) + 1;
-		_out.maxWidth  = br.u(int(widthBits) )  + 1;
-		_out.maxHeight = br.u(int(heightBits) ) + 1;
-
-		if (!_out.reducedStillPictureHeader
-		&&  0 != br.u1() )
-		{
-			br.u(4);
-			br.u(3);
-		}
-
-		br.u(3);
-
-		if (!_out.reducedStillPictureHeader)
-		{
-			br.u(4);
-			const bool enableOrderHint = 0 != br.u1();
-
-			if (enableOrderHint)
-			{
-				br.u(2);
-			}
-
-			const uint32_t forceScreenContentTools = 0 != br.u1() ? 2 : br.u1();
-
-			if (0 < forceScreenContentTools
-			&&  0 == br.u1() )
-			{
-				br.u1();
-			}
-
-			if (enableOrderHint)
-			{
-				br.u(3);
-			}
-		}
-
-		br.u(3);
-
-		_out.highBitdepth = uint8_t(br.u1() );
-		_out.twelveBit    = av1::PROFILE_PROFESSIONAL == _out.profile && _out.highBitdepth ? uint8_t(br.u1() ) : 0;
-		_out.monochrome   = av1::PROFILE_HIGH == _out.profile ? 0 : uint8_t(br.u1() );
-
-		uint32_t colorPrimaries = 2;
-		uint32_t transfer       = 2;
-		uint32_t matrix         = 2;
-
-		if (0 != br.u1() )
-		{
-			colorPrimaries = br.u(8);
-			transfer       = br.u(8);
-			matrix         = br.u(8);
-		}
-
-		if (_out.monochrome)
-		{
-			br.u1();
-			_out.subsamplingX = 1;
-			_out.subsamplingY = 1;
-		}
-		else if (1 == colorPrimaries && 13 == transfer && 0 == matrix)
-		{
-		}
-		else
-		{
-			br.u1();
-
-			if (av1::PROFILE_MAIN == _out.profile)
-			{
-				_out.subsamplingX = 1;
-				_out.subsamplingY = 1;
-			}
-			else if (av1::PROFILE_PROFESSIONAL == _out.profile)
-			{
-				if (_out.twelveBit)
-				{
-					_out.subsamplingX = uint8_t(br.u1() );
-					_out.subsamplingY = _out.subsamplingX ? uint8_t(br.u1() ) : 0;
-				}
-				else
-				{
-					_out.subsamplingX = 1;
-				}
-			}
-		}
-
-		return !br.eof()
-			&& 0 != _out.maxWidth
-			&& 0 != _out.maxHeight
+		const uint64_t ticksPerPicture = timing.equal_picture_interval
+			? uint64_t(timing.num_ticks_per_picture_minus_1) + 1
+			: 1
 			;
+
+		return int64_t(1000000ull * uint64_t(timing.num_units_in_display_tick) * ticksPerPicture / uint64_t(timing.time_scale) );
 	}
 
-	void noteAv1SequenceHeader(Impl& _video, const Av1SequenceHeader& _seq)
+	void noteAv1SequenceHeader(Impl& _video, const av1::SequenceHeader& _seq)
 	{
-		_video.profile  = _seq.profile;
-		_video.level    = _seq.levelIdx;
-		_video.bitDepth = _seq.twelveBit ? 12 : _seq.highBitdepth ? 10 : 8;
-		_video.chroma   = _seq.subsamplingX && _seq.subsamplingY ? 0
-			:             _seq.subsamplingX                      ? 2
-			:                                                      4
+		const auto& color = _seq.color_config;
+
+		_video.profile  = uint8_t(_seq.seq_profile);
+		_video.level    = uint8_t(_seq.seq_level_idx[0]);
+		_video.bitDepth = uint8_t(_seq.BitDepth);
+		_video.chroma   = color.subsampling_x && color.subsampling_y ? 0
+			:             color.subsampling_x                        ? 2
+			:                                                          4
 			;
-		_video.width  = uint16_t(_seq.maxWidth);
-		_video.height = uint16_t(_seq.maxHeight);
-	}
-
-	struct Obu
-	{
-		uint8_t  type;
-		uint32_t headerSize;
-		uint32_t payloadSize;
-		bool     hasSize;
-	};
-
-	bool readObuHeader(const uint8_t* _data, uint32_t _size, Obu& _out)
-	{
-		if (0 == _size)
-		{
-			return false;
-		}
-
-		const uint8_t header       = _data[0];
-		const bool    hasExtension = 0 != (header & av1::kObuExtensionFlag);
-
-		_out.type       = (header >> av1::kObuTypeShift) & av1::kObuTypeMask;
-		_out.hasSize    = 0 != (header & av1::kObuHasSizeField);
-		_out.headerSize = 1 + (hasExtension ? 1 : 0);
-
-		if (0 != (header & 0x80)
-		||  _size < _out.headerSize)
-		{
-			return false;
-		}
-
-		if (!_out.hasSize)
-		{
-			_out.payloadSize = _size - _out.headerSize;
-			return true;
-		}
-
-		uint32_t size = 0;
-
-		for (uint32_t shift = 0; shift < 32; shift += 7)
-		{
-			if (_out.headerSize >= _size)
-			{
-				return false;
-			}
-
-			const uint8_t byte = _data[_out.headerSize++];
-			size |= uint32_t(byte & av1::kLeb128ValueMask) << shift;
-
-			if (0 == (byte & av1::kLeb128ContinuationBit) )
-			{
-				break;
-			}
-		}
-
-		_out.payloadSize = bx::min(size, _size - _out.headerSize);
-
-		return true;
+		_video.width  = uint16_t(_seq.max_frame_width_minus_1  + 1);
+		_video.height = uint16_t(_seq.max_frame_height_minus_1 + 1);
 	}
 
 	template <typename Fn>
@@ -1320,15 +797,15 @@ namespace
 
 		while (pos < _size)
 		{
-			Obu obu;
+			av1::OBUHeader obu;
 
-			if (!readObuHeader(_data + pos, _size - pos, obu) )
+			if (!av1::read_obu_header(&obu, _data + pos, _size - pos) )
 			{
 				break;
 			}
 
-			const uint32_t obuSize = obu.headerSize + obu.payloadSize;
-			_visit(obu.type, _data + pos, obuSize, _data + pos + obu.headerSize, obu.payloadSize);
+			const uint32_t obuSize = obu.header_size + obu.payload_size;
+			_visit(obu.type, _data + pos, obuSize, _data + pos + obu.header_size, obu.payload_size);
 			pos += obuSize;
 		}
 	}
@@ -1345,18 +822,18 @@ namespace
 			return true;
 		}
 
-		h264::Bitstream br;
-		br.init(_payload, _size);
+		av1::Bitstream bs;
+		bs.init(_payload, _size);
 
-		if (0 != br.u1() )
+		if (0 != bs.f1() )
 		{
 			return false;
 		}
 
-		const uint32_t frameType = br.u(2);
-		const bool     showFrame = 0 != br.u1();
+		const uint32_t frameType = bs.f(2);
+		const bool     showFrame = 0 != bs.f1();
 
-		return av1::KEY_FRAME == frameType && showFrame;
+		return av1::FRAME_TYPE_KEY == frameType && showFrame;
 	}
 
 	bool av1TemporalUnitIsKey(const uint8_t* _data, uint32_t _size, bool _reducedStillPictureHeader)
@@ -1364,10 +841,10 @@ namespace
 		bool seen = false;
 		bool key  = false;
 
-		visitObus(_data, _size, [&](uint8_t _type, const uint8_t*, uint32_t, const uint8_t* _payload, uint32_t _payloadSize)
+		visitObus(_data, _size, [&](av1::OBU_TYPE _type, const uint8_t*, uint32_t, const uint8_t* _payload, uint32_t _payloadSize)
 		{
 			if (!seen
-			&& (av1::OBU_FRAME_HEADER == _type || av1::OBU_FRAME == _type) )
+			&& (av1::OBU_TYPE_FRAME_HEADER == _type || av1::OBU_TYPE_FRAME == _type) )
 			{
 				seen = true;
 				key  = av1FrameIsKey(_payload, _payloadSize, _reducedStillPictureHeader);
@@ -1377,14 +854,14 @@ namespace
 		return key;
 	}
 
-	bool takeAv1SequenceHeader(Impl& _video, Av1SequenceHeader& _seq, const uint8_t* _data, uint32_t _size)
+	bool takeAv1SequenceHeader(Impl& _video, av1::SequenceHeader& _seq, const uint8_t* _data, uint32_t _size)
 	{
 		bool found = false;
 
-		visitObus(_data, _size, [&](uint8_t _type, const uint8_t* _obu, uint32_t _obuSize, const uint8_t* _payload, uint32_t _payloadSize)
+		visitObus(_data, _size, [&](av1::OBU_TYPE _type, const uint8_t* _obu, uint32_t _obuSize, const uint8_t* _payload, uint32_t _payloadSize)
 		{
 			if (!found
-			&&  av1::OBU_SEQUENCE_HEADER == _type
+			&&  av1::OBU_TYPE_SEQUENCE_HEADER == _type
 			&&  parseAv1SequenceHeader(_payload, _payloadSize, _seq) )
 			{
 				found = true;
@@ -1394,6 +871,103 @@ namespace
 		});
 
 		return found;
+	}
+
+	bool vp9FrameIsKey(const uint8_t* _data, uint32_t _size)
+	{
+		vp9::Bitstream bs;
+		bs.init(_data, _size);
+
+		if (uint32_t(vp9::FRAME_MARKER) != bs.f(2) )
+		{
+			return false;
+		}
+
+		const uint32_t profileLow  = bs.f1();
+		const uint32_t profileHigh = bs.f1();
+
+		if (0 != profileLow
+		&&  0 != profileHigh)
+		{
+			bs.f1();
+		}
+
+		const bool showExistingFrame = 0 != bs.f1();
+		const bool key = uint32_t(vp9::FRAME_TYPE_KEY) == bs.f1();
+
+		return true
+			&& !bs.overrun
+			&& !showExistingFrame
+			&& key
+			;
+	}
+
+	bool takeVp9KeyFrame(Impl& _video, const uint8_t* _data, uint32_t _size)
+	{
+		vp9::Superframe superframe;
+
+		if (!vp9::read_superframe(&superframe, _data, _size) )
+		{
+			return false;
+		}
+
+		vp9::References  refs  = {};
+		vp9::ColorConfig color = {};
+
+		int32_t width   = 0;
+		int32_t height  = 0;
+		int32_t profile = 0;
+		bool    key     = false;
+
+		for (int32_t ii = 0; ii < superframe.num_frames; ++ii)
+		{
+			vp9::Bitstream bs;
+			bs.init(_data + superframe.offset[ii], superframe.size[ii]);
+
+			vp9::FrameHeader fh;
+
+			if (!vp9::read_frame_header(&fh, &refs, &bs) )
+			{
+				break;
+			}
+
+			if (0 == fh.show_existing_frame
+			&&  vp9::FRAME_TYPE_KEY == fh.frame_type)
+			{
+				profile = fh.Profile;
+				color   = fh.color_config;
+				key     = true;
+			}
+
+			width  = bx::max(width,  fh.FrameWidth);
+			height = bx::max(height, fh.FrameHeight);
+
+			vp9::update_references(&refs, &fh);
+		}
+
+		if (!key
+		||  width  > UINT16_MAX
+		||  height > UINT16_MAX)
+		{
+			return false;
+		}
+
+		_video.profile  = uint8_t(profile);
+		_video.level    = 0;
+		_video.bitDepth = uint8_t(color.BitDepth);
+		_video.chroma   = 0 != color.subsampling_x && 0 != color.subsampling_y ? 0
+			:             0 != color.subsampling_x                             ? 2
+			:                                                                    4
+			;
+		_video.width               = uint16_t(width);
+		_video.height              = uint16_t(height);
+		_video.maxDpbSlots         = vp9::NUM_REF_FRAMES + 1;
+		_video.maxActiveReferences = vp9::REFS_PER_FRAME;
+
+		_video.parameterSets.clear();
+		_video.parameterSets.add(bx::ArrayViewT<uint8_t>(_data, _data + _size) );
+
+		return true;
 	}
 
 	struct Probe
@@ -1425,20 +999,19 @@ namespace
 			return false;
 		}
 
-		const uint8_t  hevcType     = hevc::getNalUnitType(_data + header);
-		const uint32_t hevcLayerId  = (uint32_t(_data[header] & 1) << 5) | (_data[header + 1] >> 3);
-		const uint32_t hevcTidPlus1 = _data[header + 1] & 7;
+		h265::Bitstream hevcBs;
+		hevcBs.init(_data + header, kHevcNalHeaderSize);
 
-		const bool hevcHead = false
-			|| hevc::isParameterSet(hevcType)
-			|| hevc::AUD_NUT        == hevcType
-			|| hevc::PREFIX_SEI_NUT == hevcType
-			|| hevc::isIrap(hevcType)
-			;
+		h265::NALHeader hevcNal;
 
-		if (hevcHead
-		&&  0 == hevcLayerId
-		&&  0 != hevcTidPlus1)
+		if (h265::read_nal_header(&hevcNal, &hevcBs)
+		&&  0 == hevcNal.nuh_layer_id
+		&& (false
+			|| hevcIsParameterSet(hevcNal.type)
+			|| h265::NAL_UNIT_TYPE_AUD        == hevcNal.type
+			|| h265::NAL_UNIT_TYPE_PREFIX_SEI == hevcNal.type
+			|| h265::is_irap(hevcNal.type)
+			) )
 		{
 			_codec = bgfx::VideoCodec::H265;
 			return true;
@@ -1465,30 +1038,31 @@ namespace
 
 	bool probeObu(const uint8_t* _data, uint32_t _size)
 	{
-		Obu obu;
+		av1::OBUHeader obu;
 
-		if (!readObuHeader(_data, _size, obu)
-		||  !obu.hasSize)
+		if (!av1::read_obu_header(&obu, _data, _size)
+		||  !obu.has_size_field)
 		{
 			return false;
 		}
 
-		if (av1::OBU_SEQUENCE_HEADER == obu.type)
+		if (av1::OBU_TYPE_SEQUENCE_HEADER == obu.type)
 		{
 			return true;
 		}
 
-		if (av1::OBU_TEMPORAL_DELIMITER != obu.type
-		||  0 != obu.payloadSize)
+		if (av1::OBU_TYPE_TEMPORAL_DELIMITER != obu.type
+		||  0 != obu.payload_size)
 		{
 			return false;
 		}
 
-		const uint32_t next = obu.headerSize;
+		const uint32_t next = obu.header_size;
 
-		return readObuHeader(_data + next, _size - next, obu)
-			&& obu.hasSize
-			&& av1::OBU_SEQUENCE_HEADER == obu.type
+		return true
+			&& av1::read_obu_header(&obu, _data + next, _size - next)
+			&& obu.has_size_field
+			&& av1::OBU_TYPE_SEQUENCE_HEADER == obu.type
 			;
 	}
 
@@ -1513,6 +1087,19 @@ namespace
 			&&  isFourCC(_data + 8, "AV01") )
 			{
 				_out = { Impl::Ivf, bgfx::VideoCodec::AV1 };
+				return true;
+			}
+
+			if (isFourCC(_data, "DKIF")
+			&&  isFourCC(_data + 8, "VP90") )
+			{
+				_out = { Impl::Ivf, bgfx::VideoCodec::VP9 };
+				return true;
+			}
+
+			if (uint32_t(mkv::Ebml) == readBe<uint32_t>(_data) )
+			{
+				_out = { Impl::Mkv, bgfx::VideoCodec::VP9 };
 				return true;
 			}
 		}
@@ -1556,13 +1143,13 @@ namespace
 	class FileScanner
 	{
 	public:
-		FileScanner(bx::FileReaderI* _reader, uint64_t _size)
+		FileScanner(bx::FileReaderI* _reader, uint64_t _size, uint32_t _bufferSize = kScanBufferSize)
 			: m_reader(_reader)
 			, m_size(_size)
 			, m_bufferPos(0)
 			, m_bufferLen(0)
 		{
-			m_buffer.setCount(kScanBufferSize);
+			m_buffer.setCount(_bufferSize);
 		}
 
 		const uint8_t* window(uint64_t _pos, uint32_t _minLen, uint32_t& _len)
@@ -1746,7 +1333,7 @@ namespace
 			const uint8_t* nal      = scanner.window(header, peek, len);
 			const uint32_t nalLen   = bx::min(peek, len);
 			const uint32_t rbspSize = stripEmulationPrevention(rbsp.getPtr(), nal, nalLen);
-			const uint32_t minSize  = isHevc ? hevc::kNalHeaderSize + 1 : 2;
+			const uint32_t minSize  = isHevc ? kHevcNalHeaderSize + 1 : 2;
 
 			if (rbspSize < minSize)
 			{
@@ -1761,11 +1348,11 @@ namespace
 
 			if (isHevc)
 			{
-				const uint8_t type = hevc::getNalUnitType(rbsp.getPtr() );
-				parameterSet = hevc::isParameterSet(type);
-				slice        = hevc::isVcl(type);
-				firstSlice   = 0 != (rbsp[hevc::kNalHeaderSize] & 0x80);
-				keyframe     = hevc::isIrap(type);
+				const h265::NAL_UNIT_TYPE type = hevcNalType(rbsp.getPtr() );
+				parameterSet = hevcIsParameterSet(type);
+				slice        = h265::is_vcl(type);
+				firstSlice   = 0 != (rbsp[kHevcNalHeaderSize] & 0x80);
+				keyframe     = h265::is_irap(type);
 			}
 			else
 			{
@@ -1810,7 +1397,7 @@ namespace
 					;
 
 				const bool gopStart = isHevc
-					? hevc::isIdrOrBla(hevc::getNalUnitType(rbsp.getPtr() ) )
+					? hevcStartsGop(hevcNalType(rbsp.getPtr() ) )
 					: keyframe
 					;
 
@@ -1846,18 +1433,12 @@ namespace
 		if (0 == frameUs
 		&&  isHevc)
 		{
-			for (uint32_t ii = 0; ii < hevc::kMaxSpsCount; ++ii)
+			for (uint32_t ii = 0; ii <= h265::MAX_SPS_ID; ++ii)
 			{
-				if (hevcTables.sps[ii].valid)
+				if (hevcTables.spsValid[ii])
 				{
-					const HevcSps& sps = hevcTables.sps[ii];
-					_video.profile  = sps.profile;
-					_video.level    = sps.level;
-					_video.chroma   = chromaFromFormatIdc(sps.chromaFormatIdc);
-					_video.bitDepth = sps.bitDepth;
-					_video.width    = sps.width;
-					_video.height   = sps.height;
-					frameUs         = sps.frameUs;
+					noteHevcSps(_video, hevcTables.sps[ii]);
+					frameUs = hevcFrameUs(hevcTables.sps[ii]);
 					break;
 				}
 			}
@@ -1876,7 +1457,7 @@ namespace
 	{
 		FileScanner scanner(&_video.reader, _video.fileSize);
 
-		Av1SequenceHeader seq = {};
+		av1::SequenceHeader seq = {};
 		bool haveSeq   = false;
 		bool keySeen   = false;
 		uint64_t pos   = 0;
@@ -1884,22 +1465,22 @@ namespace
 		while (pos < scanner.size() )
 		{
 			uint32_t len;
-			const uint8_t* data = scanner.window(pos, av1::kObuHeaderMaxSize, len);
-			Obu obu;
+			const uint8_t* data = scanner.window(pos, obu::kHeaderMaxSize, len);
+			av1::OBUHeader obu;
 
 			if (NULL == data
-			||  !readObuHeader(data, len, obu) )
+			||  !av1::read_obu_header(&obu, data, uint32_t(bx::min<uint64_t>(scanner.size() - pos, UINT32_MAX) ) ) )
 			{
 				break;
 			}
 
-			const uint64_t payload = pos + obu.headerSize;
-			const uint64_t next    = obu.hasSize
-				? bx::min(payload + obu.payloadSize, scanner.size() )
+			const uint64_t payload = pos + obu.header_size;
+			const uint64_t next    = obu.has_size_field
+				? payload + obu.payload_size
 				: scanner.size()
 				;
 
-			if (av1::OBU_TEMPORAL_DELIMITER == obu.type
+			if (av1::OBU_TYPE_TEMPORAL_DELIMITER == obu.type
 			||  _video.frames.isEmpty() )
 			{
 				closeFrame(_video, pos);
@@ -1915,7 +1496,7 @@ namespace
 				keySeen = false;
 			}
 
-			if (av1::OBU_SEQUENCE_HEADER == obu.type
+			if (av1::OBU_TYPE_SEQUENCE_HEADER == obu.type
 			&&  !haveSeq)
 			{
 				const uint32_t obuSize = uint32_t(next - pos);
@@ -1923,18 +1504,18 @@ namespace
 
 				if (NULL != whole
 				&&  obuSize <= len
-				&&  parseAv1SequenceHeader(whole + obu.headerSize, obu.payloadSize, seq) )
+				&&  parseAv1SequenceHeader(whole + obu.header_size, obu.payload_size, seq) )
 				{
 					haveSeq = true;
 					_video.parameterSets.add(bx::ArrayViewT<uint8_t>(whole, whole + obuSize) );
 				}
 			}
 			else if (!keySeen
-			     && (av1::OBU_FRAME_HEADER == obu.type || av1::OBU_FRAME == obu.type) )
+			     && (av1::OBU_TYPE_FRAME_HEADER == obu.type || av1::OBU_TYPE_FRAME == obu.type) )
 			{
 				const uint8_t* head = scanner.window(payload, 1, len);
 				keySeen = true;
-				_video.frames[_video.frames.getCount()-1].isKeyframe = NULL != head && av1FrameIsKey(head, 1, 0 != seq.reducedStillPictureHeader);
+				_video.frames[_video.frames.getCount()-1].isKeyframe = NULL != head && av1FrameIsKey(head, 1, 0 != seq.reduced_still_picture_header);
 			}
 
 			pos = next;
@@ -1949,7 +1530,8 @@ namespace
 
 		noteAv1SequenceHeader(_video, seq);
 
-		const int64_t frameUs = 0 != seq.frameUs ? seq.frameUs : kDefaultFrameUs;
+		const int64_t seqFrameUs = av1FrameUs(seq);
+		const int64_t frameUs    = 0 != seqFrameUs ? seqFrameUs : kDefaultFrameUs;
 
 		for (uint32_t ii = 0, num = _video.frames.getCount(); ii < num; ++ii)
 		{
@@ -1957,6 +1539,34 @@ namespace
 		}
 
 		return !_video.frames.isEmpty();
+	}
+
+	bool takeFirstVp9KeyFrame(Impl& _video)
+	{
+		for (uint32_t ii = 0; ii < uint32_t(_video.frames.getCount() ); ++ii)
+		{
+			const Impl::Frame& frame = _video.frames[ii];
+
+			if (!frame.isKeyframe)
+			{
+				continue;
+			}
+
+			bx::ArrayT<uint8_t> data;
+			data.setCount(frame.size);
+
+			bx::Error err;
+			bx::seek(&_video.reader, int64_t(frame.offset), bx::Whence::Begin);
+			const int32_t read = bx::read(&_video.reader, data.getPtr(), int32_t(frame.size), &err);
+
+			return true
+				&& err.isOk()
+				&& uint32_t(read) == frame.size
+				&& takeVp9KeyFrame(_video, data.getPtr(), frame.size)
+				;
+		}
+
+		return false;
 	}
 
 	bool indexIvf(Impl& _video)
@@ -1976,7 +1586,9 @@ namespace
 		const uint32_t timebaseDen = readLe<uint32_t>(header + 16);
 		const uint32_t timebaseNum = readLe<uint32_t>(header + 20);
 
-		Av1SequenceHeader seq = {};
+		const bool isVp9 = bgfx::VideoCodec::VP9 == _video.codec;
+
+		av1::SequenceHeader seq = {};
 		bool haveSeq = false;
 
 		uint64_t pos = bx::max<uint32_t>(headerSize, ivf::kHeaderSize);
@@ -1994,23 +1606,25 @@ namespace
 			const uint32_t size   = readLe<uint32_t>(frameHeader);
 			const uint64_t pts    = readLe<uint64_t>(frameHeader + 4);
 			const uint64_t offset = pos + ivf::kFrameHeaderSize;
+			const uint32_t want   = isVp9 ? bx::min(size, kVp9PeekSize) : size;
 
 			if (0 == size
 			||  offset + size > scanner.size()
-			||  kScanBufferSize < size)
+			||  kScanBufferSize < want)
 			{
 				break;
 			}
 
-			const uint8_t* data = scanner.window(offset, size, len);
+			const uint8_t* data = scanner.window(offset, want, len);
 
 			if (NULL == data
-			||  len < size)
+			||  len < want)
 			{
 				break;
 			}
 
-			if (!haveSeq)
+			if (!isVp9
+			&&  !haveSeq)
 			{
 				haveSeq = takeAv1SequenceHeader(_video, seq, data, size);
 			}
@@ -2025,11 +1639,18 @@ namespace
 					.ptsUs      = ptsUs,
 					.offset     = offset,
 					.size       = size,
-					.isKeyframe = av1TemporalUnitIsKey(data, size, 0 != seq.reducedStillPictureHeader),
+					.isKeyframe = isVp9
+						? vp9FrameIsKey(data, want)
+						: av1TemporalUnitIsKey(data, size, 0 != seq.reduced_still_picture_header),
 				});
 
 			_video.totalBytes += size;
 			pos = offset + size;
+		}
+
+		if (isVp9)
+		{
+			return takeFirstVp9KeyFrame(_video);
 		}
 
 		if (!haveSeq)
@@ -2040,6 +1661,263 @@ namespace
 		noteAv1SequenceHeader(_video, seq);
 
 		return !_video.frames.isEmpty();
+	}
+
+	struct MkvElement
+	{
+		uint32_t id;
+		uint64_t data;
+		uint64_t size;
+		bool     unknownSize;
+	};
+
+	uint32_t getMkvVintLength(uint8_t _first)
+	{
+		return bx::countLeadingZeros<uint8_t>(_first) + 1;
+	}
+
+	bool readMkvVint(const uint8_t* _data, uint32_t _size, uint32_t& _outLength, uint64_t& _outValue, bool& _outUnknown)
+	{
+		_outLength = 0 < _size ? getMkvVintLength(_data[0]) : 9;
+
+		if (8 < _outLength
+		||  _outLength > _size)
+		{
+			return false;
+		}
+
+		const uint64_t max = (uint64_t(1) << (7 * _outLength) ) - 1;
+
+		_outValue = _data[0] & (0xff >> _outLength);
+
+		for (uint32_t ii = 1; ii < _outLength; ++ii)
+		{
+			_outValue = (_outValue << 8) | _data[ii];
+		}
+
+		_outUnknown = max == _outValue;
+
+		return true;
+	}
+
+	bool readMkvElement(FileScanner& _scanner, uint64_t _pos, MkvElement& _out)
+	{
+		uint32_t len;
+		const uint8_t* data = _scanner.window(_pos, mkv::kElementHeaderMaxSize, len);
+
+		if (NULL == data
+		||  0 == len)
+		{
+			return false;
+		}
+
+		const uint32_t idLength = getMkvVintLength(data[0]);
+
+		if (4 < idLength
+		||  idLength >= len)
+		{
+			return false;
+		}
+
+		_out.id = 0;
+
+		for (uint32_t ii = 0; ii < idLength; ++ii)
+		{
+			_out.id = (_out.id << 8) | data[ii];
+		}
+
+		uint32_t sizeLength;
+
+		if (!readMkvVint(data + idLength, len - idLength, sizeLength, _out.size, _out.unknownSize) )
+		{
+			return false;
+		}
+
+		_out.data = _pos + idLength + sizeLength;
+
+		return true;
+	}
+
+	uint64_t readMkvUint(FileScanner& _scanner, const MkvElement& _element)
+	{
+		if (8 < _element.size)
+		{
+			return 0;
+		}
+
+		const uint32_t size = uint32_t(_element.size);
+
+		uint32_t len;
+		const uint8_t* data = _scanner.window(_element.data, size, len);
+
+		if (NULL == data
+		||  len < size)
+		{
+			return 0;
+		}
+
+		uint64_t value = 0;
+
+		for (uint32_t ii = 0; ii < size; ++ii)
+		{
+			value = (value << 8) | data[ii];
+		}
+
+		return value;
+	}
+
+	bool isMkvVp9(FileScanner& _scanner, const MkvElement& _element)
+	{
+		static const char s_codecId[] = "V_VP9";
+		const uint32_t size = sizeof(s_codecId) - 1;
+
+		uint32_t len;
+		const uint8_t* data = _scanner.window(_element.data, size, len);
+
+		return true
+			&& NULL != data
+			&& size <= len
+			&& size <= _element.size
+			&& 0 == bx::memCmp(data, s_codecId, size)
+			;
+	}
+
+	struct MkvTrack
+	{
+		uint64_t number = 0;
+		uint64_t type   = 0;
+		bool     isVp9  = false;
+		bool     encoded = false;
+	};
+
+	bool indexMkv(Impl& _video)
+	{
+		FileScanner scanner(&_video.reader, _video.fileSize, mkv::kScanBufferSize);
+
+		MkvTrack track;
+		MkvTrack video;
+
+		uint64_t timestampScale   = mkv::kTimestampScale;
+		uint64_t clusterTimestamp = 0;
+
+		MkvElement element;
+
+		for (uint64_t pos = 0; pos < scanner.size() && readMkvElement(scanner, pos, element);)
+		{
+			if (mkv::TrackEntry == element.id
+			||  mkv::Cluster    == element.id)
+			{
+				if (mkv::kTrackTypeVideo == track.type
+				&&  mkv::kTrackTypeVideo != video.type)
+				{
+					video = track;
+				}
+
+				track = MkvTrack();
+			}
+
+			if (mkv::Cluster == element.id
+			&&  (!video.isVp9 || video.encoded) )
+			{
+				return false;
+			}
+
+			switch (element.id)
+			{
+			case mkv::Segment:
+			case mkv::Info:
+			case mkv::Tracks:
+			case mkv::TrackEntry:
+			case mkv::Cluster:
+			case mkv::BlockGroup:
+				pos = element.data;
+				continue;
+
+			default:
+				break;
+			}
+
+			if (element.unknownSize
+			||  element.data > scanner.size()
+			||  element.size > scanner.size() - element.data)
+			{
+				break;
+			}
+
+			switch (element.id)
+			{
+			case mkv::TimestampScale:   timestampScale   = bx::max<uint64_t>(readMkvUint(scanner, element), 1);                     break;
+			case mkv::ClusterTimestamp: clusterTimestamp = bx::min<uint64_t>(readMkvUint(scanner, element), mkv::kMaxTimestamp); break;
+			case mkv::TrackNumber:      track.number     = readMkvUint(scanner, element);                                           break;
+			case mkv::TrackType:        track.type       = readMkvUint(scanner, element);                                           break;
+			case mkv::CodecId:          track.isVp9      = isMkvVp9(scanner, element);                                              break;
+			case mkv::ContentEncodings: track.encoded    = true;                                                                    break;
+			case mkv::SimpleBlock:
+			case mkv::Block:
+				{
+					uint32_t len;
+					const uint8_t* data = scanner.window(element.data, mkv::kBlockHeaderMaxSize + kVp9PeekSize, len);
+
+					uint32_t numberLength;
+					uint64_t number;
+					bool     unknown;
+
+					if (NULL == data
+					||  !readMkvVint(data, len, numberLength, number, unknown)
+					||  number != video.number)
+					{
+						break;
+					}
+
+					const uint32_t headerSize = numberLength + 3;
+
+					if (headerSize + kVp9PeekSize > len
+					||  headerSize + kVp9PeekSize > element.size
+					||  element.size > uint64_t(INT32_MAX) )
+					{
+						break;
+					}
+
+					if (0 != (data[headerSize - 1] & mkv::kBlockLacingMask) )
+					{
+						return false;
+					}
+
+					const int64_t timestamp = int64_t(clusterTimestamp) + int16_t(readBe<uint16_t>(data + numberLength) );
+					const uint32_t size     = uint32_t(element.size) - headerSize;
+
+					_video.frames.add(
+						{
+							.ptsUs      = uint64_t(bx::max<int64_t>(timestamp, 0) * timestampScale / 1000),
+							.offset     = element.data + headerSize,
+							.size       = size,
+							.isKeyframe = vp9FrameIsKey(data + headerSize, kVp9PeekSize),
+						});
+
+					_video.totalBytes += size;
+				}
+				break;
+
+			default:
+				break;
+			}
+
+			pos = element.data + element.size;
+		}
+
+		if (_video.frames.isEmpty() )
+		{
+			return false;
+		}
+
+		const uint64_t startUs = _video.frames[0].ptsUs;
+
+		for (uint32_t ii = 0; ii < uint32_t(_video.frames.getCount() ); ++ii)
+		{
+			_video.frames[ii].ptsUs -= bx::min(startUs, _video.frames[ii].ptsUs);
+		}
+
+		return takeFirstVp9KeyFrame(_video);
 	}
 
 	bool parseAvcC(Impl& _video, const uint8_t* _data, uint32_t _size, uint32_t& _lengthSize)
@@ -2174,10 +2052,10 @@ namespace
 
 			switch (nalUnitType)
 			{
-				case hevc::VPS_NUT: dst = &vps; break;
-				case hevc::SPS_NUT: dst = &sps; break;
-				case hevc::PPS_NUT: dst = &pps; break;
-				default:                        break;
+				case h265::NAL_UNIT_TYPE_VPS: dst = &vps; break;
+				case h265::NAL_UNIT_TYPE_SPS: dst = &sps; break;
+				case h265::NAL_UNIT_TYPE_PPS: dst = &pps; break;
+				default:                             break;
 			}
 
 			for (uint32_t nn = 0; nn < numNalus; ++nn)
@@ -2214,7 +2092,7 @@ namespace
 	bool parseAv1C(Impl& _video, const uint8_t* _data, uint32_t _size)
 	{
 		if (NULL == _data
-		||  _size < kBoxHeaderSize + av1::kAv1CSize)
+		||  _size < kBoxHeaderSize + obu::kAv1CSize)
 		{
 			return false;
 		}
@@ -2234,8 +2112,8 @@ namespace
 			:                                            4
 			;
 
-		Av1SequenceHeader seq;
-		takeAv1SequenceHeader(_video, seq, av1c + av1::kAv1CSize, _size - kBoxHeaderSize - av1::kAv1CSize);
+		av1::SequenceHeader seq;
+		takeAv1SequenceHeader(_video, seq, av1c + obu::kAv1CSize, _size - kBoxHeaderSize - obu::kAv1CSize);
 
 		return true;
 	}
@@ -2317,8 +2195,12 @@ namespace
 
 		if (bgfx::VideoCodec::AV1 == _video.codec)
 		{
-			Av1SequenceHeader seq;
+			av1::SequenceHeader seq;
 			takeAv1SequenceHeader(_video, seq, s->data, s->length);
+		}
+		else if (bgfx::VideoCodec::VP9 == _video.codec)
+		{
+			takeVp9KeyFrame(_video, s->data, s->length);
 		}
 		else
 		{
@@ -2338,7 +2220,7 @@ namespace
 
 				if (isHevc)
 				{
-					keep = hevc::kNalHeaderSize <= _nalLen && hevc::isParameterSet(hevc::getNalUnitType(_nal) );
+					keep = kHevcNalHeaderSize <= _nalLen && hevcIsParameterSet(hevcNalType(_nal) );
 				}
 				else
 				{
@@ -2454,6 +2336,10 @@ namespace
 		{
 			_video.codec = bgfx::VideoCodec::AV1;
 		}
+		else if (LSMASH_4CC('v', 'p', '0', '9') == sum->sample_type.fourcc)
+		{
+			_video.codec = bgfx::VideoCodec::VP9;
+		}
 		else
 		{
 			lsmash_cleanup_summary(sum);
@@ -2545,6 +2431,7 @@ namespace
 		case Impl::AnnexB: return indexAnnexB(_video);
 		case Impl::Obu:    return indexObu(_video);
 		case Impl::Ivf:    return indexIvf(_video);
+		case Impl::Mkv:    return indexMkv(_video);
 		default:           break;
 		}
 
@@ -2565,7 +2452,7 @@ VideoPlayer::VideoPlayer()
 	, m_playbackTimeUs(0)
 	, m_lastTickHpc(0)
 	, m_nextAuToSubmit(0)
-	, m_lastSetIdr(UINT32_MAX)
+	, m_lastSetIdr(0)
 	, m_playbackRate(1.0f)
 	, m_aMarkerUs(-1)
 	, m_bMarkerUs(-1)
@@ -2688,7 +2575,7 @@ bool VideoPlayer::open(const char* _filePath)
 	m_playbackTimeUs = 0;
 	m_lastTickHpc    = bx::getHPCounter();
 	m_nextAuToSubmit = 0;
-	m_lastSetIdr     = UINT32_MAX;
+	m_lastSetIdr     = 0;
 	m_playbackRate   = 1.0f;
 	m_paused         = false;
 	m_pendingSet     = false;
@@ -2725,7 +2612,7 @@ void VideoPlayer::close()
 	m_durationUs     = 0;
 	m_playbackTimeUs = 0;
 	m_nextAuToSubmit = 0;
-	m_lastSetIdr     = UINT32_MAX;
+	m_lastSetIdr     = 0;
 	m_playbackRate   = 1.0f;
 	m_aMarkerUs      = -1;
 	m_bMarkerUs      = -1;
@@ -2784,28 +2671,21 @@ uint32_t VideoPlayer::findIdrAtOrAfter(uint64_t _ptsUs) const
 	return numFrames;
 }
 
-uint32_t VideoPlayer::findFrameAtOrBefore(uint64_t _ptsUs) const
+bool VideoPlayer::isPicturePassed(int64_t _ptsUs) const
 {
-	if (NULL == m_impl
-	||  m_impl->frames.isEmpty() )
+	for (uint32_t ii = m_lastSetIdr; ii < m_nextAuToSubmit; ++ii)
 	{
-		return 0;
-	}
+		const Impl::Frame& frame = m_impl->frames[ii];
+		const int64_t pts = int64_t(frame.ptsUs);
 
-	const uint32_t numFrames = m_impl->frames.getCount();
-	uint32_t       result    = 0;
-
-	for (uint32_t ii = 0; ii < numFrames; ++ii)
-	{
-		if (m_impl->frames[ii].ptsUs > _ptsUs)
+		if (pts >  _ptsUs
+		&&  pts <= int64_t(m_playbackTimeUs) )
 		{
-			break;
+			return true;
 		}
-
-		result = ii;
 	}
 
-	return result;
+	return false;
 }
 
 void VideoPlayer::submitDecodeFrame(uint32_t _index, bool _setPosition)
@@ -2828,7 +2708,8 @@ void VideoPlayer::submitDecodeFrame(uint32_t _index, bool _setPosition)
 			return;
 		}
 
-		if (bgfx::VideoCodec::AV1 == m_impl->codec)
+		if (bgfx::VideoCodec::AV1 == m_impl->codec
+		||  bgfx::VideoCodec::VP9 == m_impl->codec)
 		{
 			scratch.add(bx::ArrayViewT<uint8_t>(s->data, s->data + s->length) );
 		}
@@ -2955,8 +2836,6 @@ void VideoPlayer::tick()
 
 	if (!m_paused)
 	{
-		m_lastSetIdr = UINT32_MAX;
-
 		const uint64_t deltaUs = uint64_t(double(deltaHpc) * 1000000.0 * double(m_playbackRate) / double(bx::getHPFrequency() ) );
 		m_playbackTimeUs += deltaUs;
 
@@ -2986,25 +2865,22 @@ void VideoPlayer::seekTo(uint64_t _targetUs)
 
 	const uint64_t target = bx::min(_targetUs, m_durationUs);
 
-	const uint32_t idr         = findIdrAtOrBefore(target);
-	const uint32_t targetFrame = findFrameAtOrBefore(target);
-	const bool     needReprime =
-		   targetFrame < m_nextAuToSubmit
-		|| idr         > m_nextAuToSubmit
+	const uint32_t idr   = findIdrAtOrBefore(target);
+	const uint64_t clock = m_paused
+		? target
+		: m_impl->frames[idr].ptsUs
 		;
 
-	if (needReprime
-	&&  idr != m_lastSetIdr)
+	if (idr < m_lastSetIdr
+	||  idr > m_nextAuToSubmit
+	||  isPicturePassed(int64_t(clock) ) )
 	{
 		m_nextAuToSubmit = idr;
 		m_pendingSet     = true;
 		m_lastSetIdr     = idr;
 	}
 
-	m_playbackTimeUs = m_paused
-		? target
-		: m_impl->frames[idr].ptsUs
-		;
+	m_playbackTimeUs = clock;
 	m_lastTickHpc    = bx::getHPCounter();
 }
 
@@ -3015,8 +2891,6 @@ void VideoPlayer::seekRelative(int64_t _deltaUs)
 	{
 		return;
 	}
-
-	m_lastSetIdr = UINT32_MAX;
 
 	int64_t target = int64_t(m_playbackTimeUs) + _deltaUs;
 
@@ -3073,7 +2947,6 @@ void VideoPlayer::restart()
 		return;
 	}
 
-	m_lastSetIdr = UINT32_MAX;
 	seekTo(m_aMarkerUs >= 0 ? uint64_t(m_aMarkerUs) : 0);
 }
 

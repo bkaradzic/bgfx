@@ -76,7 +76,7 @@ extern(C++, "bgfx") package final abstract class OcclusionQueryResult{
 }
 extern(C++, "bgfx") package final abstract class VideoCodec{
 	enum Enum{
-		h264,h265,av1,count
+		h264,h265,av1,vp9,count
 	}
 }
 extern(C++, "bgfx") package final abstract class Topology{

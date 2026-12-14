@@ -12,6 +12,7 @@
 BX_PRAGMA_DIAGNOSTIC_PUSH()
 BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4100) // error C4100: 'inclusionDepth' : unreferenced formal parameter
 BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4265) // error C4265: 'spv::spirvbin_t': class has virtual functions, but destructor is not virtual
+BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4458) // warning C4458: declaration of 'arraySizes' hides class member
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wattributes") // warning: attribute ignored
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wdeprecated-declarations") // warning: ‘MSLVertexAttr’ is deprecated
 BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wtype-limits") // warning: comparison of unsigned expression in ‘< 0’ is always false
@@ -23,6 +24,7 @@ BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wshadow") // warning: declaration of 'u
 
 #define ENABLE_OPT 1
 #include <ShaderLang.h>
+#include <Types.h>
 #include <ResourceLimits.h>
 #include <SPIRV/GlslangToSpv.h>
 #include <SPIRV/SpvTools.h>
@@ -482,6 +484,12 @@ namespace bgfx { namespace spirv
 		shader->setShiftBinding(glslang::EResSsbo, kSpirvBindShift);
 		shader->setShiftBinding(glslang::EResImage, kSpirvBindShift);
 
+		if (_options.combinedSamplers)
+		{
+			shader->setShiftBinding(glslang::EResCombinedSampler, kSpirvBindShift);
+			shader->setTextureSamplerTransformMode(EShTexSampTransUpgradeTextureRemoveSampler);
+		}
+
 		const char* shaderStrings[] = { _code.getPtr() };
 		const int   shaderLengths[] = { _code.getLength() };
 		shader->setStringsWithLengths(
@@ -669,6 +677,12 @@ namespace bgfx { namespace spirv
 						}
 
 						const int32_t blockIndex = program->getUniformBlockIndex(ii);
+
+						if (0 <= blockIndex
+						&&  program->getUniformBlock(blockIndex).getType()->getQualifier().isPushConstant() )
+						{
+							continue;
+						}
 
 						if (0 <= blockIndex
 						&&  0 != bx::strCmp(program->getUniformBlockName(blockIndex), "UniformBlock") )

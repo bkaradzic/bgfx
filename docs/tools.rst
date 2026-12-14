@@ -247,6 +247,7 @@ Options:
       --prefer-flow-control      Prefer flow control instructions. (DirectX only)
       --backwards-compatibility  Enable backwards compatibility. (DirectX only)
       --keep-intermediate        Keep intermediate compilation results. (DirectX only)
+      --combined-samplers        Combine each texture with its sampler. (Vulkan only)
 
 Shader profiles are listed by ``shaderc --help``.
 

@@ -391,6 +391,7 @@ typedef enum bgfx_video_codec
     BGFX_VIDEO_CODEC_H264,                    /** ( 0) H.264 / AVC.                   */
     BGFX_VIDEO_CODEC_H265,                    /** ( 1) H.265 / HEVC.                  */
     BGFX_VIDEO_CODEC_AV1,                     /** ( 2) AV1.                           */
+    BGFX_VIDEO_CODEC_VP9,                     /** ( 3) VP9.                           */
 
     BGFX_VIDEO_CODEC_COUNT
 
@@ -1214,7 +1215,7 @@ typedef struct bgfx_video_decoder_init_s
 {
     uint32_t             magic;              /** Structure magic. Must be `BX_MAKEFOURCC('V', 'D', 'I', 0x0)`. */
     bgfx_video_codec_t   codec;              /** Video codec. See: `VideoCodec::Enum`.    */
-    const uint8_t*       parameterSets;      /** Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1). */
+    const uint8_t*       parameterSets;      /** Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9). */
     uint32_t             parameterSetsSize;  /** Parameter sets size in bytes.            */
     
     /**

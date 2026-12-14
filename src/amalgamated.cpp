@@ -22,6 +22,7 @@
 #include "renderer_webgpu.cpp"
 #include "video_d3d11.cpp"
 #include "video_d3d12.cpp"
+#include "video_mediacodec.cpp"
 #include "video_mtl.cpp"
 #include "video_vk.cpp"
 #include "shader.cpp"

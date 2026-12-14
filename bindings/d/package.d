@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 177;
+enum uint apiVersion = 178;
 
 alias ViewID = ushort;
 
@@ -1021,6 +1021,7 @@ enum VideoCodec: bgfx.impl.VideoCodec.Enum{
 	h264 = bgfx.impl.VideoCodec.Enum.h264,
 	h265 = bgfx.impl.VideoCodec.Enum.h265,
 	av1 = bgfx.impl.VideoCodec.Enum.av1,
+	vp9 = bgfx.impl.VideoCodec.Enum.vp9,
 	count = bgfx.impl.VideoCodec.Enum.count,
 }
 
@@ -1776,7 +1777,7 @@ create time.
 extern(C++, "bgfx") struct VideoDecoderInit{
 	uint magic; ///Structure magic. Must be `BX_MAKEFOURCC('V', 'D', 'I', 0x0)`.
 	VideoCodec codec; ///Video codec. See: `VideoCodec::Enum`.
-	const(ubyte)* parameterSets; ///Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+	const(ubyte)* parameterSets; ///Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 	uint parameterSetsSize; ///Parameter sets size in bytes.
 	
 	/**

@@ -1199,13 +1199,17 @@ namespace bgfx
 
 		ProgramHandle getProgram(TextureFormat::Enum _format) const
 		{
-			return m_program[TextureFormat::RGBA16F == _format ? Float : Unorm];
+			return m_program[TextureFormat::RGBA16F == _format ? Float
+				:  TextureFormat::RGB10A2 == _format ? Rgb10a2
+				:  Unorm
+				];
 		}
 
 		enum Enum
 		{
 			Unorm,
 			Float,
+			Rgb10a2,
 
 			Count
 		};

@@ -458,6 +458,7 @@ namespace bgfx
 #if BGFX_CONFIG_VIDEO
 #	include "cs_yuv_to_rgb.bin.h"
 #	include "cs_yuv_to_rgb_float.bin.h"
+#	include "cs_yuv_to_rgb_rgb10a2.bin.h"
 #endif // BGFX_CONFIG_VIDEO
 
 #if BGFX_CONFIG_BLIT_FALLBACK
@@ -504,6 +505,7 @@ namespace bgfx
 #if BGFX_CONFIG_VIDEO
 		BGFX_EMBEDDED_SHADER(cs_yuv_to_rgb),
 		BGFX_EMBEDDED_SHADER(cs_yuv_to_rgb_float),
+		BGFX_EMBEDDED_SHADER(cs_yuv_to_rgb_rgb10a2),
 #endif // BGFX_CONFIG_VIDEO
 
 #if BGFX_CONFIG_BLIT_FALLBACK
@@ -1294,6 +1296,7 @@ namespace bgfx
 		{
 			"cs_yuv_to_rgb",
 			"cs_yuv_to_rgb_float",
+			"cs_yuv_to_rgb_rgb10a2",
 		};
 
 		for (uint32_t ii = 0; ii < BX_COUNTOF(m_program); ++ii)
@@ -2311,6 +2314,7 @@ namespace bgfx
 			"H264",
 			"H265",
 			"AV1",
+			"VP9",
 		};
 		static_assert(BX_COUNTOF(s_videoCodecName) == VideoCodec::Count);
 		for (uint32_t ii = 0; ii < VideoCodec::Count; ++ii)
@@ -7349,42 +7353,22 @@ namespace bgfx
 				}
 
 #if BGFX_CONFIG_VIDEO
-				if (VideoCodec::H264 == init.codec)
+				VideoStreamDesc desc;
+
+				const bool valid = true
+					&& NULL != init.parameterSets
+					&& peekVideoStreamDesc(desc, init.codec, init.parameterSets, init.parameterSetsSize)
+					&& desc.codedWidth  <= UINT16_MAX
+					&& desc.codedHeight <= UINT16_MAX
+					&& isVideoCodecValid(init.codec, desc.chroma, desc.bitDepth, uint16_t(desc.codedWidth), uint16_t(desc.codedHeight), uint8_t(desc.numDpbSlots), uint8_t(desc.numRefs) )
+					;
+
+				if (!valid)
 				{
-					h264::SPS sps = {};
+					BX_WARN(false, "%s parameter sets describe a stream the renderer doesn't decode; video decoder not created.", getVideoCodecName(init.codec) );
+					release(_mem);
 
-					bool valid = true
-						&& NULL != init.parameterSets
-						&& peekH264Sps(init.parameterSets, init.parameterSetsSize, sps)
-						&& isSpsInRange(sps)
-						;
-
-					if (valid)
-					{
-						const uint8_t chroma = 1 == sps.chroma_format_idc ? 0
-							: 2 == sps.chroma_format_idc ? 2
-							: 3 == sps.chroma_format_idc ? 4
-							: 1
-							;
-						const uint8_t  bitDepth    = uint8_t(8 + bx::max(sps.bit_depth_luma_minus8, sps.bit_depth_chroma_minus8) );
-						const uint32_t codedWidth  = uint32_t(sps.pic_width_in_mbs_minus1 + 1) * 16;
-						const uint32_t codedHeight = uint32_t(sps.pic_height_in_map_units_minus1 + 1) * 16 * (0 != sps.frame_mbs_only_flag ? 1 : 2);
-						const uint8_t  numRefs     = uint8_t(bx::clamp(sps.num_ref_frames, 0, 16) );
-
-						valid = true
-							&& codedWidth  <= UINT16_MAX
-							&& codedHeight <= UINT16_MAX
-							&& isVideoCodecValid(init.codec, chroma, bitDepth, uint16_t(codedWidth), uint16_t(codedHeight), numRefs + 1, numRefs)
-							;
-					}
-
-					if (!valid)
-					{
-						BX_WARN(false, "H.264 parameter sets describe a stream the renderer doesn't decode; video decoder not created.");
-						release(_mem);
-
-						return BGFX_INVALID_HANDLE;
-					}
+					return BGFX_INVALID_HANDLE;
 				}
 #endif // BGFX_CONFIG_VIDEO
 

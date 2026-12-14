@@ -1559,6 +1559,9 @@ pub const VideoCodec = enum(c_int) {
     /// AV1.
     AV1,
 
+    /// VP9.
+    VP9,
+
     Count
 };
 
@@ -1772,7 +1775,7 @@ pub const Caps = extern struct {
         limits: Limits,
         colorSpace: [5]bool,
         formats: [105]u32,
-        codecs: [3]u32,
+        codecs: [4]u32,
     };
 
     pub const InternalData = extern struct {

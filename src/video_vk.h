@@ -24,6 +24,7 @@ namespace bgfx { namespace vk
 		VkQueue                      videoDecodeQueue;
 		VkQueue                      globalQueue;
 		uint16_t                     vendorId;
+		VkDriverId                   driverId;
 	};
 
 	void initVideoDecoder(RendererContextVK* _renderer, const VideoBindingVK& _binding);

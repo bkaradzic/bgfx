@@ -64,8 +64,7 @@ private:
 
 	uint32_t findIdrAtOrBefore(uint64_t _ptsUs) const;
 	uint32_t findIdrAtOrAfter(uint64_t _ptsUs) const;
-
-	uint32_t findFrameAtOrBefore(uint64_t _ptsUs) const;
+	bool isPicturePassed(int64_t _ptsUs) const;
 
 	Impl* m_impl;
 	bool  m_isOpen;

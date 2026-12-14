@@ -1610,6 +1610,9 @@ enum VideoCodec : uint
 	// AV1.
 	AV1,
 
+	// VP9.
+	VP9,
+
 	COUNT
 }
 
@@ -1923,7 +1926,7 @@ struct Caps
 	//   - `BGFX_CAPS_VIDEO_CODEC_CHROMA_420` - 4:2:0 chroma subsampling is supported.
 	//   - `BGFX_CAPS_VIDEO_CODEC_CHROMA_422` - 4:2:2 chroma subsampling is supported.
 	//   - `BGFX_CAPS_VIDEO_CODEC_CHROMA_444` - 4:4:4 chroma subsampling is supported.
-	uint[3] codecs;
+	uint[4] codecs;
 }
 
 // Internal data.
@@ -2249,7 +2252,7 @@ struct VideoDecoderInit
 	uint magic;
 	// Video codec. See: `VideoCodec::Enum`.
 	VideoCodec codec;
-	// Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+	// Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 	char* parameterSets;
 	// Parameter sets size in bytes.
 	uint parameterSetsSize;
