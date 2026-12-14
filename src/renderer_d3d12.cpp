@@ -12250,6 +12250,49 @@ namespace bgfx { namespace d3d12
 					{
 						currentBindIdx = bindIdx;
 
+						for (uint32_t stage = 0; stage < BGFX_CONFIG_MAX_TEXTURE_SAMPLERS; ++stage)
+						{
+							const Binding& bind = renderBind.m_bind[stage];
+							if (kInvalidHandle == bind.m_idx)
+							{
+								continue;
+							}
+
+							switch (bind.m_type)
+							{
+							case Binding::Image:
+								m_textures[bind.m_idx].setState(m_commandList, Access::Read != bind.m_access
+									? D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+									: D3D12_RESOURCE_STATE_GENERIC_READ
+									);
+								break;
+
+							case Binding::Texture:
+								{
+									const bool isDepthAttach = isValid(m_fbh) && NULL == m_frameBuffers[m_fbh.idx].m_swapChain && m_frameBuffers[m_fbh.idx].m_depth.idx == bind.m_idx;
+									if (!isDepthAttach)
+									{
+										m_textures[bind.m_idx].setState(m_commandList, D3D12_RESOURCE_STATE_GENERIC_READ, bind.m_firstMip, bind.m_numMips, bind.m_firstLayer, bind.m_numLayers);
+									}
+								}
+								break;
+
+							case Binding::IndexBuffer:
+							case Binding::VertexBuffer:
+								{
+									BufferD3D12& buffer = Binding::IndexBuffer == bind.m_type
+										? m_indexBuffers[bind.m_idx]
+										: m_vertexBuffers[bind.m_idx]
+										;
+									buffer.setState(m_commandList, Access::Read != bind.m_access
+										? D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+										: D3D12_RESOURCE_STATE_GENERIC_READ
+										);
+								}
+								break;
+							}
+						}
+
 						Bind* bindCached = kBindStateValid == bindState[bindIdx] ? &bindCache[bindIdx] : NULL;
 						if (kBindStateNotBuilt == bindState[bindIdx])
 						{
@@ -12274,12 +12317,10 @@ namespace bgfx { namespace d3d12
 
 												if (Access::Read != bind.m_access)
 												{
-													texture.setState(m_commandList, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 													scratchBuffer.allocUav(srvHandle[stage], texture, bind.m_firstMip, bind.m_firstLayer, bind.m_numLayers);
 												}
 												else
 												{
-													texture.setState(m_commandList, D3D12_RESOURCE_STATE_GENERIC_READ);
 													scratchBuffer.allocSrv(srvHandle[stage], texture, bind.m_firstLayer, bind.m_numLayers, bind.m_firstMip, bind.m_numMips);
 													samplerFlags[stage] = uint32_t(texture.m_flags);
 												}
@@ -12295,11 +12336,6 @@ namespace bgfx { namespace d3d12
 													? bind.m_samplerFlags
 													: uint32_t(texture.m_flags)
 													;
-												const bool isDepthAttach = isValid(m_fbh) && NULL == m_frameBuffers[m_fbh.idx].m_swapChain && m_frameBuffers[m_fbh.idx].m_depth.idx == bind.m_idx;
-												if (!isDepthAttach)
-												{
-													texture.setState(m_commandList, D3D12_RESOURCE_STATE_GENERIC_READ, bind.m_firstMip, bind.m_numMips, bind.m_firstLayer, bind.m_numLayers);
-												}
 												scratchBuffer.allocSrv(srvHandle[stage], texture, bind.m_firstLayer, bind.m_numLayers, bind.m_firstMip, bind.m_numMips
 													, 0 != (resolvedFlags & BGFX_SAMPLER_SAMPLE_STENCIL)
 													, program.getTextureDimension(uint8_t(stage) )
@@ -12324,12 +12360,10 @@ namespace bgfx { namespace d3d12
 
 												if (Access::Read != bind.m_access)
 												{
-													buffer.setState(m_commandList, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 													scratchBuffer.allocUav(srvHandle[stage], buffer, 0 != (currentRawUavMask & (UINT32_C(1) << stage) ), bind.m_offset, bind.m_size);
 												}
 												else
 												{
-													buffer.setState(m_commandList, D3D12_RESOURCE_STATE_GENERIC_READ);
 													scratchBuffer.allocSrv(srvHandle[stage], buffer, 0 != (currentRawSrvMask & (UINT32_C(1) << stage) ), bind.m_offset, bind.m_size);
 												}
 
