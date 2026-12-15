@@ -3126,13 +3126,9 @@ public static class bgfx
 		public uint16 numUniforms;
 		public uint16 numVertexBuffers;
 		public uint16 numVertexLayouts;
-		public int64 textureMemoryUsed;
-		public int64 rtMemoryUsed;
 		public int32 transientVbUsed;
 		public int32 transientIbUsed;
 		public uint32[5] numPrims;
-		public int64 gpuMemoryMax;
-		public int64 gpuMemoryUsed;
 		public uint16 width;
 		public uint16 height;
 		public uint16 textWidth;
@@ -3143,7 +3139,10 @@ public static class bgfx
 		public EncoderStats* encoderStats;
 		public int64 transientTextureMemoryUsed;
 		public int64 transientTextureMemoryAliased;
-		public int64[7] memoryUsed;
+		public int64 gpuMemoryMax;
+		public int64 gpuMemoryUsed;
+		public int64[7] gpuMemoryUsedByType;
+		public int64 gpuMemoryReusable;
 	}
 	
 	[CRepr]

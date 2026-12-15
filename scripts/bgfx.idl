@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(176)
+version(177)
 
 typedef "bool"
 typedef "char"
@@ -851,7 +851,7 @@ enum.ViewStatsType { comment = "View stats types:", section = "Statistics" }
 	.Draw    --- Draw calls submitted to the view.
 	()
 
---- GPU memory types (`Stats::memoryUsed`):
+--- GPU memory types (`Stats::gpuMemoryUsedByType`):
 enum.MemoryType { comment = "GPU memory types:", section = "Statistics" }
 	.Texture       --- Textures, not render targets.
 	.RenderTarget  --- Render target and depth stencil textures, their samples and resolved copies.
@@ -1391,15 +1391,10 @@ struct.Stats { section = "Statistics" }
 	.numVertexBuffers        "uint16_t"      --- Number of used vertex buffers.
 	.numVertexLayouts        "uint16_t"      --- Number of used vertex layouts.
 
-	.textureMemoryUsed       "int64_t"       --- Estimate of texture memory used.
-	.rtMemoryUsed            "int64_t"       --- Estimate of render target memory used.
 	.transientVbUsed         "int32_t"       --- Amount of transient vertex buffer used.
 	.transientIbUsed         "int32_t"       --- Amount of transient index buffer used.
 
 	.numPrims "uint32_t[Topology::Count]"    --- Number of primitives rendered.
-
-	.gpuMemoryMax            "int64_t"       --- Maximum available GPU memory for application.
-	.gpuMemoryUsed           "int64_t"       --- Amount of GPU memory used by the application.
 
 	.width                   "uint16_t"      --- Backbuffer width in pixels.
 	.height                  "uint16_t"      --- Backbuffer height in pixels.
@@ -1422,9 +1417,16 @@ struct.Stats { section = "Statistics" }
 	                                         --- order), sharing it where they don't overlap: the memory
 	                                         --- the renderer needed where it aliases them, else an estimate.
 
-	.memoryUsed "int64_t[MemoryType::Count]" --- GPU memory allocated, by type (`bgfx::MemoryType`): what the
+	.gpuMemoryMax            "int64_t"       --- Maximum available GPU memory for application.
+	.gpuMemoryUsed           "int64_t"       --- Amount of GPU memory used by the application.
+	.gpuMemoryUsedByType "int64_t[MemoryType::Count]" --- GPU memory allocated, by type (`bgfx::MemoryType`): what the
 	                                         --- renderer allocated where it reports it, else an estimate
 	                                         --- (textures and render targets) or -INT64_MAX (not reported).
+	.gpuMemoryReusable       "int64_t"       --- GPU memory allocated but used by no resource, kept for reuse:
+	                                         --- free space in the renderer's memory pools and freed
+	                                         --- allocations it caches. Part of `gpuMemoryUsed`; new resources
+	                                         --- take it before the renderer allocates more. -INT64_MAX where
+	                                         --- the renderer does not report it.
 
 --- Vertex layout.
 struct.VertexLayout { ctor, section = "Vertex Buffers" }

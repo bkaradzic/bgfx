@@ -297,6 +297,7 @@ namespace bgfx { namespace d3d12
 		void shutdown();
 		ID3D12Resource* createResource(MemoryKindD3D12::Enum _kind, const D3D12_RESOURCE_DESC* _resourceDesc, D3D12_RESOURCE_STATES _state, HeapAllocationD3D12* _alloc);
 		void free(const HeapAllocationD3D12& _alloc);
+		uint64_t getFree() const;
 
 		bool addSlab(Allocator& _allocator, uint32_t _size, MemoryKindD3D12::Enum _kind);
 		void removeSlab(uint16_t _slabIdx);

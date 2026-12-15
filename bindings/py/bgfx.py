@@ -1141,13 +1141,9 @@ Stats._fields_ = [
 	("numUniforms", ctypes.c_uint16),
 	("numVertexBuffers", ctypes.c_uint16),
 	("numVertexLayouts", ctypes.c_uint16),
-	("textureMemoryUsed", ctypes.c_int64),
-	("rtMemoryUsed", ctypes.c_int64),
 	("transientVbUsed", ctypes.c_int32),
 	("transientIbUsed", ctypes.c_int32),
 	("numPrims", (ctypes.c_uint32 * 5)),
-	("gpuMemoryMax", ctypes.c_int64),
-	("gpuMemoryUsed", ctypes.c_int64),
 	("width", ctypes.c_uint16),
 	("height", ctypes.c_uint16),
 	("textWidth", ctypes.c_uint16),
@@ -1158,7 +1154,10 @@ Stats._fields_ = [
 	("encoderStats", ctypes.POINTER(EncoderStats)),
 	("transientTextureMemoryUsed", ctypes.c_int64),
 	("transientTextureMemoryAliased", ctypes.c_int64),
-	("memoryUsed", (ctypes.c_int64 * 7)),
+	("gpuMemoryMax", ctypes.c_int64),
+	("gpuMemoryUsed", ctypes.c_int64),
+	("gpuMemoryUsedByType", (ctypes.c_int64 * 7)),
+	("gpuMemoryReusable", ctypes.c_int64),
 ]
 
 VertexLayout._fields_ = [

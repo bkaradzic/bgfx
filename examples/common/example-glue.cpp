@@ -601,7 +601,7 @@ void showExampleDialog(entry::AppI* _app, const char* _errorText)
 
 				for (uint32_t ii = 0; ii < bgfx::MemoryType::Count; ++ii)
 				{
-					const int64_t used = stats->memoryUsed[ii];
+					const int64_t used = stats->gpuMemoryUsedByType[ii];
 
 					if (-INT64_MAX == used)
 					{
@@ -619,7 +619,7 @@ void showExampleDialog(entry::AppI* _app, const char* _errorText)
 				bx::prettify(tmp, BX_COUNTOF(tmp), total);
 				ImGui::Text("%-15s %10s", "Total", tmp);
 
-				stackedBar("##memory_types", stats->memoryUsed, kMemoryTypeColor, s_memoryTypeName, bgfx::MemoryType::Count, true);
+				stackedBar("##memory_types", stats->gpuMemoryUsedByType, kMemoryTypeColor, s_memoryTypeName, bgfx::MemoryType::Count, true);
 
 				if (-INT64_MAX != stats->gpuMemoryUsed
 				&&  0 < stats->gpuMemoryMax)

@@ -481,7 +481,7 @@ typedef enum bgfx_view_stats_type
 } bgfx_view_stats_type_t;
 
 /**
- * GPU memory types (`Stats::memoryUsed`):
+ * GPU memory types (`Stats::gpuMemoryUsedByType`):
  *
  */
 typedef enum bgfx_memory_type
@@ -1397,13 +1397,9 @@ typedef struct bgfx_stats_s
     uint16_t             numUniforms;        /** Number of used uniforms.                 */
     uint16_t             numVertexBuffers;   /** Number of used vertex buffers.           */
     uint16_t             numVertexLayouts;   /** Number of used vertex layouts.           */
-    int64_t              textureMemoryUsed;  /** Estimate of texture memory used.         */
-    int64_t              rtMemoryUsed;       /** Estimate of render target memory used.   */
     int32_t              transientVbUsed;    /** Amount of transient vertex buffer used.  */
     int32_t              transientIbUsed;    /** Amount of transient index buffer used.   */
     uint32_t             numPrims[BGFX_TOPOLOGY_COUNT]; /** Number of primitives rendered.           */
-    int64_t              gpuMemoryMax;       /** Maximum available GPU memory for application. */
-    int64_t              gpuMemoryUsed;      /** Amount of GPU memory used by the application. */
     uint16_t             width;              /** Backbuffer width in pixels.              */
     uint16_t             height;             /** Backbuffer height in pixels.             */
     uint16_t             textWidth;          /** Debug text width in characters.          */
@@ -1433,13 +1429,24 @@ typedef struct bgfx_stats_s
      * the renderer needed where it aliases them, else an estimate.
      */
     int64_t              transientTextureMemoryAliased;
+    int64_t              gpuMemoryMax;       /** Maximum available GPU memory for application. */
+    int64_t              gpuMemoryUsed;      /** Amount of GPU memory used by the application. */
     
     /**
      * GPU memory allocated, by type (`bgfx::MemoryType`): what the
      * renderer allocated where it reports it, else an estimate
      * (textures and render targets) or -INT64_MAX (not reported).
      */
-    int64_t              memoryUsed[BGFX_MEMORY_TYPE_COUNT];
+    int64_t              gpuMemoryUsedByType[BGFX_MEMORY_TYPE_COUNT];
+    
+    /**
+     * GPU memory allocated but used by no resource, kept for reuse:
+     * free space in the renderer's memory pools and freed
+     * allocations it caches. Part of `gpuMemoryUsed`; new resources
+     * take it before the renderer allocates more. -INT64_MAX where
+     * the renderer does not report it.
+     */
+    int64_t              gpuMemoryReusable;
 
 } bgfx_stats_t;
 

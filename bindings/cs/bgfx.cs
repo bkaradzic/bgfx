@@ -3080,13 +3080,9 @@ public static partial class bgfx
 		public ushort numUniforms;
 		public ushort numVertexBuffers;
 		public ushort numVertexLayouts;
-		public long textureMemoryUsed;
-		public long rtMemoryUsed;
 		public int transientVbUsed;
 		public int transientIbUsed;
 		public fixed uint numPrims[5];
-		public long gpuMemoryMax;
-		public long gpuMemoryUsed;
 		public ushort width;
 		public ushort height;
 		public ushort textWidth;
@@ -3097,7 +3093,10 @@ public static partial class bgfx
 		public EncoderStats* encoderStats;
 		public long transientTextureMemoryUsed;
 		public long transientTextureMemoryAliased;
-		public fixed long memoryUsed[7];
+		public long gpuMemoryMax;
+		public long gpuMemoryUsed;
+		public fixed long gpuMemoryUsedByType[7];
+		public long gpuMemoryReusable;
 	}
 	
 	public unsafe struct VertexLayout

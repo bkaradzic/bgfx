@@ -2452,20 +2452,12 @@ struct Stats
 	ushort numVertexBuffers;
 	// Number of used vertex layouts.
 	ushort numVertexLayouts;
-	// Estimate of texture memory used.
-	long textureMemoryUsed;
-	// Estimate of render target memory used.
-	long rtMemoryUsed;
 	// Amount of transient vertex buffer used.
 	int transientVbUsed;
 	// Amount of transient index buffer used.
 	int transientIbUsed;
 	// Number of primitives rendered.
 	uint[5] numPrims;
-	// Maximum available GPU memory for application.
-	long gpuMemoryMax;
-	// Amount of GPU memory used by the application.
-	long gpuMemoryUsed;
 	// Backbuffer width in pixels.
 	ushort width;
 	// Backbuffer height in pixels.
@@ -2493,10 +2485,20 @@ struct Stats
 	// order), sharing it where they don't overlap: the memory
 	// the renderer needed where it aliases them, else an estimate.
 	long transientTextureMemoryAliased;
+	// Maximum available GPU memory for application.
+	long gpuMemoryMax;
+	// Amount of GPU memory used by the application.
+	long gpuMemoryUsed;
 	// GPU memory allocated, by type (`bgfx::MemoryType`): what the
 	// renderer allocated where it reports it, else an estimate
 	// (textures and render targets) or -INT64_MAX (not reported).
-	long[7] memoryUsed;
+	long[7] gpuMemoryUsedByType;
+	// GPU memory allocated but used by no resource, kept for reuse:
+	// free space in the renderer's memory pools and freed
+	// allocations it caches. Part of `gpuMemoryUsed`; new resources
+	// take it before the renderer allocates more. -INT64_MAX where
+	// the renderer does not report it.
+	long gpuMemoryReusable;
 }
 
 // Vertex layout.

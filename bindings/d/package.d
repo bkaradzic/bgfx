@@ -9,7 +9,7 @@ import bindbc.common.types: c_int64, c_uint64, va_list;
 import bindbc.bgfx.config;
 static import bgfx.impl;
 
-enum uint apiVersion = 176;
+enum uint apiVersion = 177;
 
 alias ViewID = ushort;
 
@@ -1078,7 +1078,7 @@ enum ViewStatsType: bgfx.impl.ViewStatsType.Enum{
 	count = bgfx.impl.ViewStatsType.Enum.count,
 }
 
-///GPU memory types (`Stats::memoryUsed`):
+///GPU memory types (`Stats::gpuMemoryUsedByType`):
 enum MemoryType: bgfx.impl.MemoryType.Enum{
 	texture = bgfx.impl.MemoryType.Enum.texture,
 	renderTarget = bgfx.impl.MemoryType.Enum.renderTarget,
@@ -1941,13 +1941,9 @@ extern(C++, "bgfx") struct Stats{
 	ushort numUniforms; ///Number of used uniforms.
 	ushort numVertexBuffers; ///Number of used vertex buffers.
 	ushort numVertexLayouts; ///Number of used vertex layouts.
-	c_int64 textureMemoryUsed; ///Estimate of texture memory used.
-	c_int64 rtMemoryUsed; ///Estimate of render target memory used.
 	int transientVBUsed; ///Amount of transient vertex buffer used.
 	int transientIBUsed; ///Amount of transient index buffer used.
 	uint[Topology.count] numPrims; ///Number of primitives rendered.
-	c_int64 gpuMemoryMax; ///Maximum available GPU memory for application.
-	c_int64 gpuMemoryUsed; ///Amount of GPU memory used by the application.
 	ushort width; ///Backbuffer width in pixels.
 	ushort height; ///Backbuffer height in pixels.
 	ushort textWidth; ///Debug text width in characters.
@@ -1977,13 +1973,24 @@ extern(C++, "bgfx") struct Stats{
 	the renderer needed where it aliases them, else an estimate.
 	*/
 	c_int64 transientTextureMemoryAliased;
+	c_int64 gpuMemoryMax; ///Maximum available GPU memory for application.
+	c_int64 gpuMemoryUsed; ///Amount of GPU memory used by the application.
 	
 	/**
 	GPU memory allocated, by type (`bgfx::MemoryType`): what the
 	renderer allocated where it reports it, else an estimate
 	(textures and render targets) or -INT64_MAX (not reported).
 	*/
-	c_int64[MemoryType.count] memoryUsed;
+	c_int64[MemoryType.count] gpuMemoryUsedByType;
+	
+	/**
+	GPU memory allocated but used by no resource, kept for reuse:
+	free space in the renderer's memory pools and freed
+	allocations it caches. Part of `gpuMemoryUsed`; new resources
+	take it before the renderer allocates more. -INT64_MAX where
+	the renderer does not report it.
+	*/
+	c_int64 gpuMemoryReusable;
 }
 
 ///Vertex layout.

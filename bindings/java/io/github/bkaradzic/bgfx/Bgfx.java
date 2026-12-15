@@ -6917,7 +6917,7 @@ public final class Bgfx {
 	}
 
 	/**
-	 * GPU memory types ({@code Stats.memoryUsed}):
+	 * GPU memory types ({@code Stats.gpuMemoryUsedByType}):
 	 */
 	@NullMarked
 	public enum MemoryType {
@@ -11480,13 +11480,9 @@ public final class Bgfx {
 			ValueLayout.JAVA_SHORT.withName("numUniforms"),
 			ValueLayout.JAVA_SHORT.withName("numVertexBuffers"),
 			ValueLayout.JAVA_SHORT.withName("numVertexLayouts"),
-			ValueLayout.JAVA_LONG.withName("textureMemoryUsed"),
-			ValueLayout.JAVA_LONG.withName("rtMemoryUsed"),
 			ValueLayout.JAVA_INT.withName("transientVbUsed"),
 			ValueLayout.JAVA_INT.withName("transientIbUsed"),
 			MemoryLayout.sequenceLayout(5, ValueLayout.JAVA_INT).withName("numPrims"),
-			ValueLayout.JAVA_LONG.withName("gpuMemoryMax"),
-			ValueLayout.JAVA_LONG.withName("gpuMemoryUsed"),
 			ValueLayout.JAVA_SHORT.withName("width"),
 			ValueLayout.JAVA_SHORT.withName("height"),
 			ValueLayout.JAVA_SHORT.withName("textWidth"),
@@ -11497,7 +11493,10 @@ public final class Bgfx {
 			ValueLayout.ADDRESS.withName("encoderStats"),
 			ValueLayout.JAVA_LONG.withName("transientTextureMemoryUsed"),
 			ValueLayout.JAVA_LONG.withName("transientTextureMemoryAliased"),
-			MemoryLayout.sequenceLayout(7, ValueLayout.JAVA_LONG).withName("memoryUsed"));
+			ValueLayout.JAVA_LONG.withName("gpuMemoryMax"),
+			ValueLayout.JAVA_LONG.withName("gpuMemoryUsed"),
+			MemoryLayout.sequenceLayout(7, ValueLayout.JAVA_LONG).withName("gpuMemoryUsedByType"),
+			ValueLayout.JAVA_LONG.withName("gpuMemoryReusable"));
 		private static final VarHandle VH_CPUTIMEFRAME = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("cpuTimeFrame"));
 		private static final VarHandle VH_CPUTIMEBEGIN = LAYOUT.varHandle(
@@ -11566,20 +11565,12 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("numVertexBuffers"));
 		private static final VarHandle VH_NUMVERTEXLAYOUTS = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("numVertexLayouts"));
-		private static final VarHandle VH_TEXTUREMEMORYUSED = LAYOUT.varHandle(
-			MemoryLayout.PathElement.groupElement("textureMemoryUsed"));
-		private static final VarHandle VH_RTMEMORYUSED = LAYOUT.varHandle(
-			MemoryLayout.PathElement.groupElement("rtMemoryUsed"));
 		private static final VarHandle VH_TRANSIENTVBUSED = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("transientVbUsed"));
 		private static final VarHandle VH_TRANSIENTIBUSED = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("transientIbUsed"));
 		private static final MethodHandle MH_NUMPRIMS = LAYOUT.sliceHandle(
 			MemoryLayout.PathElement.groupElement("numPrims"));
-		private static final VarHandle VH_GPUMEMORYMAX = LAYOUT.varHandle(
-			MemoryLayout.PathElement.groupElement("gpuMemoryMax"));
-		private static final VarHandle VH_GPUMEMORYUSED = LAYOUT.varHandle(
-			MemoryLayout.PathElement.groupElement("gpuMemoryUsed"));
 		private static final VarHandle VH_WIDTH = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("width"));
 		private static final VarHandle VH_HEIGHT = LAYOUT.varHandle(
@@ -11600,8 +11591,14 @@ public final class Bgfx {
 			MemoryLayout.PathElement.groupElement("transientTextureMemoryUsed"));
 		private static final VarHandle VH_TRANSIENTTEXTUREMEMORYALIASED = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("transientTextureMemoryAliased"));
-		private static final MethodHandle MH_MEMORYUSED = LAYOUT.sliceHandle(
-			MemoryLayout.PathElement.groupElement("memoryUsed"));
+		private static final VarHandle VH_GPUMEMORYMAX = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("gpuMemoryMax"));
+		private static final VarHandle VH_GPUMEMORYUSED = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("gpuMemoryUsed"));
+		private static final MethodHandle MH_GPUMEMORYUSEDBYTYPE = LAYOUT.sliceHandle(
+			MemoryLayout.PathElement.groupElement("gpuMemoryUsedByType"));
+		private static final VarHandle VH_GPUMEMORYREUSABLE = LAYOUT.varHandle(
+			MemoryLayout.PathElement.groupElement("gpuMemoryReusable"));
 		/**
 		 * Wraps an existing native structure.
 		 * @param segment native memory segment
@@ -12289,40 +12286,6 @@ public final class Bgfx {
 		}
 
 		/**
-		 * Estimate of texture memory used.
-		 * @return the field value
-		 */
-		public long textureMemoryUsed() {
-			return (long) VH_TEXTUREMEMORYUSED.get(segment(), 0L);
-		}
-
-		/**
-		 * Sets the native {@code textureMemoryUsed} field and returns {@code this}.
-		 * @param value the new field value
-		 */
-		public Stats textureMemoryUsed(long value) {
-			VH_TEXTUREMEMORYUSED.set(segment(), 0L, value);
-			return this;
-		}
-
-		/**
-		 * Estimate of render target memory used.
-		 * @return the field value
-		 */
-		public long rtMemoryUsed() {
-			return (long) VH_RTMEMORYUSED.get(segment(), 0L);
-		}
-
-		/**
-		 * Sets the native {@code rtMemoryUsed} field and returns {@code this}.
-		 * @param value the new field value
-		 */
-		public Stats rtMemoryUsed(long value) {
-			VH_RTMEMORYUSED.set(segment(), 0L, value);
-			return this;
-		}
-
-		/**
 		 * Amount of transient vertex buffer used.
 		 * @return the field value
 		 */
@@ -12362,40 +12325,6 @@ public final class Bgfx {
 		 */
 		public MemorySegment numPrims() {
 			return slice(MH_NUMPRIMS, segment());
-		}
-
-		/**
-		 * Maximum available GPU memory for application.
-		 * @return the field value
-		 */
-		public long gpuMemoryMax() {
-			return (long) VH_GPUMEMORYMAX.get(segment(), 0L);
-		}
-
-		/**
-		 * Sets the native {@code gpuMemoryMax} field and returns {@code this}.
-		 * @param value the new field value
-		 */
-		public Stats gpuMemoryMax(long value) {
-			VH_GPUMEMORYMAX.set(segment(), 0L, value);
-			return this;
-		}
-
-		/**
-		 * Amount of GPU memory used by the application.
-		 * @return the field value
-		 */
-		public long gpuMemoryUsed() {
-			return (long) VH_GPUMEMORYUSED.get(segment(), 0L);
-		}
-
-		/**
-		 * Sets the native {@code gpuMemoryUsed} field and returns {@code this}.
-		 * @param value the new field value
-		 */
-		public Stats gpuMemoryUsed(long value) {
-			VH_GPUMEMORYUSED.set(segment(), 0L, value);
-			return this;
 		}
 
 		/**
@@ -12624,13 +12553,68 @@ public final class Bgfx {
 		}
 
 		/**
+		 * Maximum available GPU memory for application.
+		 * @return the field value
+		 */
+		public long gpuMemoryMax() {
+			return (long) VH_GPUMEMORYMAX.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code gpuMemoryMax} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public Stats gpuMemoryMax(long value) {
+			VH_GPUMEMORYMAX.set(segment(), 0L, value);
+			return this;
+		}
+
+		/**
+		 * Amount of GPU memory used by the application.
+		 * @return the field value
+		 */
+		public long gpuMemoryUsed() {
+			return (long) VH_GPUMEMORYUSED.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code gpuMemoryUsed} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public Stats gpuMemoryUsed(long value) {
+			VH_GPUMEMORYUSED.set(segment(), 0L, value);
+			return this;
+		}
+
+		/**
 		 * GPU memory allocated, by type ({@code MemoryType}): what the
 		 * renderer allocated where it reports it, else an estimate
 		 * (textures and render targets) or -INT64_MAX (not reported).
 		 * @return a segment view of the inline array
 		 */
-		public MemorySegment memoryUsed() {
-			return slice(MH_MEMORYUSED, segment());
+		public MemorySegment gpuMemoryUsedByType() {
+			return slice(MH_GPUMEMORYUSEDBYTYPE, segment());
+		}
+
+		/**
+		 * GPU memory allocated but used by no resource, kept for reuse:
+		 * free space in the renderer's memory pools and freed
+		 * allocations it caches. Part of {@code gpuMemoryUsed}; new resources
+		 * take it before the renderer allocates more. -INT64_MAX where
+		 * the renderer does not report it.
+		 * @return the field value
+		 */
+		public long gpuMemoryReusable() {
+			return (long) VH_GPUMEMORYREUSABLE.get(segment(), 0L);
+		}
+
+		/**
+		 * Sets the native {@code gpuMemoryReusable} field and returns {@code this}.
+		 * @param value the new field value
+		 */
+		public Stats gpuMemoryReusable(long value) {
+			VH_GPUMEMORYREUSABLE.set(segment(), 0L, value);
+			return this;
 		}
 	}
 
