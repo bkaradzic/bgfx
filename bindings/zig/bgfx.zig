@@ -2027,13 +2027,9 @@ pub const Init = extern struct {
         numUniforms: u16,
         numVertexBuffers: u16,
         numVertexLayouts: u16,
-        textureMemoryUsed: i64,
-        rtMemoryUsed: i64,
         transientVbUsed: i32,
         transientIbUsed: i32,
         numPrims: [5]u32,
-        gpuMemoryMax: i64,
-        gpuMemoryUsed: i64,
         width: u16,
         height: u16,
         textWidth: u16,
@@ -2044,7 +2040,10 @@ pub const Init = extern struct {
         encoderStats: [*c]EncoderStats,
         transientTextureMemoryUsed: i64,
         transientTextureMemoryAliased: i64,
-        memoryUsed: [7]i64,
+        gpuMemoryMax: i64,
+        gpuMemoryUsed: i64,
+        gpuMemoryUsedByType: [7]i64,
+        gpuMemoryReusable: i64,
     };
 
     pub const VertexLayout = extern struct {

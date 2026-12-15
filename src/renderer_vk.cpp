@@ -2768,10 +2768,11 @@ VK_IMPORT_DEVICE
 			errorState = ErrorState::CommandQueueCreated;
 
 			m_presentElapsed = 0;
+			m_backBufferPresented = false;
 
 			{
 				m_mainSwapChain = _init.swapChain;
-				m_reset &= ~BGFX_RESET_INTERNAL_FORCE;
+				m_reset = _init.reset & ~BGFX_RESET_INTERNAL_FORCE;
 
 				m_numWindows = 0;
 
@@ -3160,6 +3161,8 @@ VK_IMPORT_DEVICE
 			}
 
 			int64_t start = bx::getHPCounter();
+
+			m_backBufferPresented = m_backBuffer.m_needPresent;
 
 			for (uint16_t ii = 0; ii < m_numWindows; ++ii)
 			{
@@ -4025,6 +4028,20 @@ VK_IMPORT_DEVICE
 
 			if (!m_backBuffer.isSwapChain() )
 			{
+				const bool vsyncChanged = !!( (_reset ^ m_reset) & BGFX_RESET_VSYNC);
+
+				m_reset = _reset & ~BGFX_RESET_INTERNAL_FORCE;
+
+				if (vsyncChanged)
+				{
+					for (uint16_t ii = 0; ii < m_numWindows; ++ii)
+					{
+						FrameBufferVK& frameBuffer = getFrameBuffer(m_windows[ii]);
+						const SwapChain desc = frameBuffer.m_swapChain.m_desc;
+						frameBuffer.update(m_commandBuffer, desc);
+					}
+				}
+
 				if (m_mainSwapChain.width  != _swapChain.width
 				||  m_mainSwapChain.height != _swapChain.height)
 				{
@@ -4275,8 +4292,9 @@ VK_IMPORT_DEVICE
 						);
 				}
 
-				const bool block = !isValid(_fbh)
-					|| NULL == m_backBuffer.m_swapChain.m_nwh
+				const bool block = false
+					|| !isValid(_fbh)
+					|| !m_backBufferPresented
 					;
 
 				int64_t start = bx::getHPCounter();
@@ -7018,6 +7036,7 @@ VK_IMPORT_DEVICE
 		uint16_t m_numWindows;
 		FrameBufferHandle m_windows[BGFX_CONFIG_MAX_FRAME_BUFFERS];
 		int64_t m_presentElapsed;
+		bool m_backBufferPresented;
 
 		MemoryLruVK m_memoryLru;
 		MemoryAllocatorVK m_memoryAllocator;
@@ -7436,6 +7455,23 @@ VK_DESTROY
 		totalSizeCached = 0;
 	}
 
+	uint64_t MemoryLruVK::getCached(uint32_t _memoryTypeBits) const
+	{
+		uint64_t cached = 0;
+
+		for (uint16_t slot = lru.getFront(); UINT16_MAX != slot; slot = lru.getNext(slot) )
+		{
+			const DeviceMemoryAllocationVK& alloc = entries[slot];
+
+			if (0 != (_memoryTypeBits & (UINT32_C(1) << alloc.memoryTypeIndex) ) )
+			{
+				cached += alloc.size;
+			}
+		}
+
+		return cached;
+	}
+
 	MemoryAllocatorVK::MemoryAllocatorVK()
 	{
 		bx::memSet(m_allocator, 0, sizeof(m_allocator) );
@@ -7614,6 +7650,31 @@ VK_DESTROY
 			removeSlab(uint16_t( (unused.ptr >> kSlabShift) - 1) );
 			unused.invalidate();
 		}
+	}
+
+	uint64_t MemoryAllocatorVK::getFree(uint32_t _memoryTypeBits) const
+	{
+		uint64_t freeBytes = 0;
+
+		for (uint32_t ii = 0; ii < VK_MAX_MEMORY_TYPES; ++ii)
+		{
+			if (0 == (_memoryTypeBits & (UINT32_C(1) << ii) ) )
+			{
+				continue;
+			}
+
+			for (uint32_t jj = 0; jj < MemoryKindVK::Count; ++jj)
+			{
+				const Allocator* allocator = m_allocator[ii][jj];
+
+				if (NULL != allocator)
+				{
+					freeBytes += allocator->getTotal() - allocator->getUsed();
+				}
+			}
+		}
+
+		return freeBytes;
 	}
 
 	void StagingScratchBufferVK::create(uint32_t _size, uint32_t _count, VkBufferUsageFlags usage, uint32_t _align, MemoryType::Enum _type)
@@ -14822,11 +14883,13 @@ VK_DESTROY
 					uint32_t numPrimsSubmitted = 0;
 					uint32_t numIndices = 0;
 
+					const bool isIndirect = isValid(draw.m_indirectBuffer);
+
 					if (!isValid(draw.m_indexBuffer) )
 					{
-						numPrimsSubmitted = numVertices / prim.m_div - prim.m_sub;
+						numPrimsSubmitted = isIndirect ? 0 : numVertices / prim.m_div - prim.m_sub;
 
-						if (isValid(draw.m_indirectBuffer) )
+						if (isIndirect)
 						{
 							if (isValid(draw.m_numIndirectBuffer) )
 							{
@@ -14874,7 +14937,7 @@ VK_DESTROY
 							: draw.m_numIndices
 							;
 
-						numPrimsSubmitted = numIndices / prim.m_div - prim.m_sub;
+						numPrimsSubmitted = isIndirect ? 0 : numIndices / prim.m_div - prim.m_sub;
 
 						if (currentState.m_indexBuffer.idx != draw.m_indexBuffer.idx
 						||  currentIndexFormat != indexFormat)
@@ -14890,7 +14953,7 @@ VK_DESTROY
 								);
 						}
 
-						if (isValid(draw.m_indirectBuffer) )
+						if (isIndirect)
 						{
 							if (isValid(draw.m_numIndirectBuffer) )
 							{
@@ -14932,8 +14995,8 @@ VK_DESTROY
 
 					rii.m_numPrimsSubmitted[primIndex] += numPrimsSubmitted;
 					rii.m_numPrimsRendered[primIndex]  += numPrimsRendered;
-					rii.m_numInstances[primIndex]      += draw.m_numInstances;
-					rii.m_numIndices                   += numIndices;
+					rii.m_numInstances[primIndex]      += isIndirect ? 0 : draw.m_numInstances;
+					rii.m_numIndices                   += isIndirect ? 0 : numIndices;
 
 					if (hasOcclusionQuery)
 					{
@@ -15054,7 +15117,21 @@ VK_DESTROY
 		bx::memCopy(perfStats.numPrims, rii.m_numPrimsRendered, sizeof(perfStats.numPrims) );
 		perfStats.gpuMemoryMax  = gpuMemoryAvailable;
 		perfStats.gpuMemoryUsed = gpuMemoryUsed;
-		bx::memCopy(perfStats.memoryUsed, m_memoryUsed, sizeof(perfStats.memoryUsed) );
+		bx::memCopy(perfStats.gpuMemoryUsedByType, m_memoryUsed, sizeof(perfStats.gpuMemoryUsedByType) );
+
+		uint32_t deviceLocalTypes = 0;
+
+		for (uint32_t ii = 0; ii < m_memoryProperties.memoryTypeCount; ++ii)
+		{
+			const uint32_t heapIndex = m_memoryProperties.memoryTypes[ii].heapIndex;
+
+			if (!!(m_memoryProperties.memoryHeaps[heapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) )
+			{
+				deviceLocalTypes |= UINT32_C(1) << ii;
+			}
+		}
+
+		perfStats.gpuMemoryReusable = int64_t(m_memoryAllocator.getFree(deviceLocalTypes) + m_memoryLru.getCached(deviceLocalTypes) );
 
 		if (m_transientAliasing)
 		{

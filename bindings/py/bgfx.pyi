@@ -520,7 +520,7 @@ class ViewStatsType(enum.IntEnum):
 	Draw = 2
 	Count = 3
 
-# GPU memory types (`Stats::memoryUsed`):
+# GPU memory types (`Stats::gpuMemoryUsedByType`):
 class MemoryType(enum.IntEnum):
 	# Textures, not render targets.
 	Texture = 0
@@ -1940,20 +1940,12 @@ class Stats(ctypes.Structure):
 	numVertexBuffers: int
 	# Number of used vertex layouts.
 	numVertexLayouts: int
-	# Estimate of texture memory used.
-	textureMemoryUsed: int
-	# Estimate of render target memory used.
-	rtMemoryUsed: int
 	# Amount of transient vertex buffer used.
 	transientVbUsed: int
 	# Amount of transient index buffer used.
 	transientIbUsed: int
 	# Number of primitives rendered.
 	numPrims: ctypes.Array
-	# Maximum available GPU memory for application.
-	gpuMemoryMax: int
-	# Amount of GPU memory used by the application.
-	gpuMemoryUsed: int
 	# Backbuffer width in pixels.
 	width: int
 	# Backbuffer height in pixels.
@@ -1981,10 +1973,20 @@ class Stats(ctypes.Structure):
 	# order), sharing it where they don't overlap: the memory
 	# the renderer needed where it aliases them, else an estimate.
 	transientTextureMemoryAliased: int
+	# Maximum available GPU memory for application.
+	gpuMemoryMax: int
+	# Amount of GPU memory used by the application.
+	gpuMemoryUsed: int
 	# GPU memory allocated, by type (`bgfx::MemoryType`): what the
 	# renderer allocated where it reports it, else an estimate
 	# (textures and render targets) or -INT64_MAX (not reported).
-	memoryUsed: ctypes.Array
+	gpuMemoryUsedByType: ctypes.Array
+	# GPU memory allocated but used by no resource, kept for reuse:
+	# free space in the renderer's memory pools and freed
+	# allocations it caches. Part of `gpuMemoryUsed`; new resources
+	# take it before the renderer allocates more. -INT64_MAX where
+	# the renderer does not report it.
+	gpuMemoryReusable: int
 
 # Vertex layout.
 class VertexLayout(ctypes.Structure):

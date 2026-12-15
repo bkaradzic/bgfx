@@ -3695,11 +3695,12 @@ namespace bgfx
 
 		for (uint32_t ii = 0; ii < MemoryType::Count; ++ii)
 		{
-			m_submit->m_perfStats.memoryUsed[ii] = -INT64_MAX;
+			m_submit->m_perfStats.gpuMemoryUsedByType[ii] = -INT64_MAX;
 		}
 
-		m_submit->m_perfStats.memoryUsed[MemoryType::Texture]      = m_textureMemoryUsed;
-		m_submit->m_perfStats.memoryUsed[MemoryType::RenderTarget] = m_rtMemoryUsed;
+		m_submit->m_perfStats.gpuMemoryUsedByType[MemoryType::Texture]      = m_textureMemoryUsed;
+		m_submit->m_perfStats.gpuMemoryUsedByType[MemoryType::RenderTarget] = m_rtMemoryUsed;
+		m_submit->m_perfStats.gpuMemoryReusable                             = -INT64_MAX;
 
 		if (0 != m_init.limits.numDrawCallPeakFrames
 		&&  ++m_viewObserve >= m_init.limits.numDrawCallPeakFrames)

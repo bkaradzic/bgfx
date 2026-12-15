@@ -447,6 +447,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void shutdown();
 		VkResult alloc(const VkMemoryRequirements& _requirements, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind, MemoryType::Enum _type, DeviceMemoryAllocationVK* _alloc);
 		void free(const DeviceMemoryAllocationVK& _alloc);
+		uint64_t getFree(uint32_t _memoryTypeBits) const;
 
 		VkResult addSlab(Allocator& _allocator, uint32_t _size, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind);
 		void removeSlab(uint16_t _slabIdx);
@@ -475,6 +476,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void recycle(DeviceMemoryAllocationVK &_alloc);
 		bool find(uint32_t _size, int32_t _memoryTypeIndex, DeviceMemoryAllocationVK *_alloc);
 		void evictAll();
+		uint64_t getCached(uint32_t _memoryTypeBits) const;
 	};
 
 	struct TransientStagingVK

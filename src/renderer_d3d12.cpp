@@ -6724,6 +6724,23 @@ namespace bgfx { namespace d3d12
 		}
 	}
 
+	uint64_t MemoryAllocatorD3D12::getFree() const
+	{
+		uint64_t freeBytes = 0;
+
+		for (uint32_t ii = 0; ii < MemoryKindD3D12::Count; ++ii)
+		{
+			const Allocator* allocator = m_allocator[ii];
+
+			if (NULL != allocator)
+			{
+				freeBytes += allocator->getTotal() - allocator->getUsed();
+			}
+		}
+
+		return freeBytes;
+	}
+
 	void CommandQueueD3D12::shutdown()
 	{
 		finish(UINT64_MAX, true);
@@ -12522,13 +12539,14 @@ namespace bgfx { namespace d3d12
 					}
 
 					uint32_t numIndices        = m_batch.draw(m_commandList, gpuAddress, gpuAddress + bx::strideAlign(m_program[currentProgram.idx].m_vsh->m_size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT), draw);
-					uint32_t numPrimsSubmitted = numIndices / prim.m_div - prim.m_sub;
+					const bool isIndirect      = isValid(draw.m_indirectBuffer);
+					uint32_t numPrimsSubmitted = isIndirect ? 0 : numIndices / prim.m_div - prim.m_sub;
 					uint32_t numPrimsRendered  = numPrimsSubmitted*draw.m_numInstances;
 
 					rii.m_numPrimsSubmitted[primIndex] += numPrimsSubmitted;
 					rii.m_numPrimsRendered[primIndex]  += numPrimsRendered;
-					rii.m_numInstances[primIndex]      += draw.m_numInstances;
-					rii.m_numIndices                   += numIndices;
+					rii.m_numInstances[primIndex]      += isIndirect ? 0 : draw.m_numInstances;
+					rii.m_numIndices                   += isIndirect ? 0 : numIndices;
 
 					if (hasOcclusionQuery)
 					{
@@ -12632,8 +12650,10 @@ namespace bgfx { namespace d3d12
 
 		for (uint32_t ii = 0; ii < MemoryType::Count; ++ii)
 		{
-			perfStats.memoryUsed[ii] = bx::atomicLoad(&s_memoryUsed[ii]);
+			perfStats.gpuMemoryUsedByType[ii] = bx::atomicLoad(&s_memoryUsed[ii]);
 		}
+
+		perfStats.gpuMemoryReusable = int64_t(m_memoryAllocator.getFree() );
 
 		if (m_transientAliasing)
 		{

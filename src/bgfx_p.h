@@ -6412,9 +6412,6 @@ namespace bgfx
 			stats.numVertexBuffers        = m_vertexBufferHandle.getNumHandles();
 			stats.numVertexLayouts        = m_layoutHandle.getNumHandles();
 
-			stats.textureMemoryUsed = m_textureMemoryUsed;
-			stats.rtMemoryUsed      = m_rtMemoryUsed;
-
 			stats.numDrawCallsPeak  = m_numDrawCallsPeak;
 
 			return &stats;
