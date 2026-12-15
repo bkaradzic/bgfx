@@ -2353,12 +2353,13 @@ namespace bgfx { namespace gl
 			, m_hash( (BX_PLATFORM_WINDOWS<<1) | BX_ARCH_64BIT)
 			, m_backBufferFbo(0)
 			, m_msaaBackBufferFbo(0)
-			, m_msaaBlitProgram(0)
+			, m_blitProgram(0)
 			, m_clearQuadColor(BGFX_INVALID_HANDLE)
 			, m_clearQuadDepth(BGFX_INVALID_HANDLE)
 			, m_currentFbo(0)
 		{
-			bx::memSet(m_msaaBackBufferRbos, 0, sizeof(m_msaaBackBufferRbos) );
+			bx::memSet(m_msaaBackBufferRbos,     0, sizeof(m_msaaBackBufferRbos) );
+			bx::memSet(m_msaaBackBufferTextures, 0, sizeof(m_msaaBackBufferTextures) );
 		}
 
 		~RendererContextGL()
@@ -3110,6 +3111,11 @@ namespace bgfx { namespace gl
 					GL_CHECK(glBindVertexArray(m_vao) );
 				}
 
+				if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
+				{
+					createBlitProgram();
+				}
+
 				m_samplerObjectSupport = false
 					|| BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES)
 					|| s_extension[Extension::ARB_sampler_objects].m_supported
@@ -3380,6 +3386,7 @@ namespace bgfx { namespace gl
 			}
 
 			destroyMsaaFbo();
+			destroyBlitProgram();
 			m_glctx.destroy();
 
 			m_flip = false;
@@ -4707,95 +4714,13 @@ namespace bgfx { namespace gl
 						, 0
 						, _msaa
 						) );
-					GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0) );
 
 					BX_ASSERT(GL_FRAMEBUFFER_COMPLETE == glCheckFramebufferStatus(GL_FRAMEBUFFER)
 						, "glCheckFramebufferStatus failed 0x%08x"
 						, glCheckFramebufferStatus(GL_FRAMEBUFFER)
 						);
 
-					if (0 == m_msaaBlitProgram)
-					{
-						static const char* msaa_blit_vs =
-							R"(#version 300 es
-							precision highp float;
-							out vec2 UV;
-							void main()
-							{
-								float x = -1.0 + float( (gl_VertexID & 1) << 2);
-								float y = -1.0 + float( (gl_VertexID & 2) << 1);
-								gl_Position = vec4(x, y, 0, 1);
-								UV = vec2(gl_Position.x + 1.0, gl_Position.y + 1.0) * 0.5;
-							}
-						)";
-
-						static const char* msaa_blit_fs =
-							R"(#version 300 es
-							precision mediump float;
-							in vec2 UV;
-							uniform sampler2D msaaTexture;
-							out vec4 oFragColor;
-							void main()
-							{
-								oFragColor = texture(msaaTexture, UV);
-							}
-						)";
-
-						const GLchar* vs = msaa_blit_vs;
-						const GLchar* fs = msaa_blit_fs;
-
-						GLuint shader_vs = glCreateShader(GL_VERTEX_SHADER);
-						{
-							BX_WARN(0 != shader_vs, "Failed to create msaa Blit Vertex shader.");
-							GL_CHECK(glShaderSource(shader_vs, 1, &vs, NULL) );
-							GL_CHECK(glCompileShader(shader_vs) );
-
-							GLint compiled = 0;
-							GL_CHECK(glGetShaderiv(shader_vs, GL_COMPILE_STATUS, &compiled) );
-							BX_WARN(0 == shader_vs, "Unable to compile msaa Blit Vertex shader.");
-						}
-
-						GLuint shader_fs = glCreateShader(GL_FRAGMENT_SHADER);
-						{
-							BX_WARN(0 != shader_fs, "Failed to create msaa Blit Fragment shader.");
-							GL_CHECK(glShaderSource(shader_fs, 1, &fs, NULL) );
-							GL_CHECK(glCompileShader(shader_fs) );
-
-							GLint compiled = 0;
-							GL_CHECK(glGetShaderiv(shader_fs, GL_COMPILE_STATUS, &compiled) );
-							BX_WARN(0 == shader_vs, "Unable to compile msaa Blit Fragment shader.");
-						}
-
-						m_msaaBlitProgram = glCreateProgram();
-
-						if (m_msaaBlitProgram)
-						{
-							GL_CHECK(glAttachShader(m_msaaBlitProgram, shader_vs) );
-							GL_CHECK(glAttachShader(m_msaaBlitProgram, shader_fs) );
-							GL_CHECK(glLinkProgram(m_msaaBlitProgram) );
-
-							GLint linked = 0;
-							GL_CHECK(glGetProgramiv(m_msaaBlitProgram, GL_LINK_STATUS, &linked) );
-
-							if (0 == linked)
-							{
-								char log[1024];
-								GL_CHECK(glGetProgramInfoLog(
-									  m_msaaBlitProgram
-									, sizeof(log)
-									, NULL
-									, log
-									) );
-								BX_TRACE("%d: %s", linked, log);
-							}
-
-							GL_CHECK(glDetachShader(m_msaaBlitProgram, shader_vs) );
-							GL_CHECK(glDeleteShader(shader_vs) );
-
-							GL_CHECK(glDetachShader(m_msaaBlitProgram, shader_fs) );
-							GL_CHECK(glDeleteShader(shader_fs) );
-						}
-					}
+					GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0) );
 				}
 				else
 				{
@@ -4840,6 +4765,121 @@ namespace bgfx { namespace gl
 			}
 		}
 
+		GLuint createBlitShader(GLenum _type, const char* _source)
+		{
+			GLuint shader = glCreateShader(_type);
+			BX_WARN(0 != shader, "Failed to create blit shader.");
+
+			if (0 != shader)
+			{
+				GL_CHECK(glShaderSource(shader, 1, &_source, NULL) );
+				GL_CHECK(glCompileShader(shader) );
+
+				GLint compiled = 0;
+				GL_CHECK(glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled) );
+				BX_WARN(0 != compiled, "Unable to compile blit shader.");
+			}
+
+			return shader;
+		}
+
+		void createBlitProgram()
+		{
+			static const char* blit_vs =
+				R"(#version 300 es
+				precision highp float;
+				out vec2 UV;
+				void main()
+				{
+					float x = -1.0 + float( (gl_VertexID & 1) << 2);
+					float y = -1.0 + float( (gl_VertexID & 2) << 1);
+					gl_Position = vec4(x, y, 0, 1);
+					UV = vec2(gl_Position.x + 1.0, gl_Position.y + 1.0) * 0.5;
+				}
+			)";
+
+			static const char* blit_fs =
+				R"(#version 300 es
+				precision mediump float;
+				in vec2 UV;
+				uniform sampler2D msaaTexture;
+				out vec4 oFragColor;
+				void main()
+				{
+					oFragColor = texture(msaaTexture, UV);
+				}
+			)";
+
+			const GLuint shaderVs = createBlitShader(GL_VERTEX_SHADER,   blit_vs);
+			const GLuint shaderFs = createBlitShader(GL_FRAGMENT_SHADER, blit_fs);
+
+			m_blitProgram = glCreateProgram();
+
+			if (0 != m_blitProgram)
+			{
+				GL_CHECK(glAttachShader(m_blitProgram, shaderVs) );
+				GL_CHECK(glAttachShader(m_blitProgram, shaderFs) );
+				GL_CHECK(glLinkProgram(m_blitProgram) );
+
+				GLint linked = 0;
+				GL_CHECK(glGetProgramiv(m_blitProgram, GL_LINK_STATUS, &linked) );
+
+				if (0 == linked)
+				{
+					char log[1024];
+					GL_CHECK(glGetProgramInfoLog(
+						  m_blitProgram
+						, sizeof(log)
+						, NULL
+						, log
+						) );
+					BX_TRACE("%d: %s", linked, log);
+				}
+
+				GL_CHECK(glDetachShader(m_blitProgram, shaderVs) );
+				GL_CHECK(glDetachShader(m_blitProgram, shaderFs) );
+			}
+
+			GL_CHECK(glDeleteShader(shaderVs) );
+			GL_CHECK(glDeleteShader(shaderFs) );
+		}
+
+		void destroyBlitProgram()
+		{
+			if (0 != m_blitProgram)
+			{
+				GL_CHECK(glDeleteProgram(m_blitProgram) );
+				m_blitProgram = 0;
+			}
+		}
+
+		void blitTexture(GLuint _texture, uint32_t _width, uint32_t _height)
+		{
+			GL_CHECK(glViewport(0, 0, _width, _height) );
+			GL_CHECK(glDisable(GL_SCISSOR_TEST) );
+			GL_CHECK(glDisable(GL_DEPTH_TEST) );
+			GL_CHECK(glDisable(GL_STENCIL_TEST) );
+			GL_CHECK(glDisable(GL_BLEND) );
+			GL_CHECK(glDisable(GL_CULL_FACE) );
+			GL_CHECK(glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE) );
+			GL_CHECK(glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE) );
+
+			if (NULL != glSampleMaski)
+			{
+				GL_CHECK(glDisable(GL_SAMPLE_MASK) );
+			}
+
+			if (m_samplerObjectSupport)
+			{
+				GL_CHECK(glBindSampler(0, 0) );
+			}
+
+			GL_CHECK(glUseProgram(m_blitProgram) );
+			GL_CHECK(glActiveTexture(GL_TEXTURE0) );
+			GL_CHECK(glBindTexture(GL_TEXTURE_2D, _texture) );
+			GL_CHECK(glDrawArrays(GL_TRIANGLES, 0, 3) );
+		}
+
 		void destroyMsaaFbo()
 		{
 			if (m_backBufferFbo != m_msaaBackBufferFbo // iOS
@@ -4848,14 +4888,11 @@ namespace bgfx { namespace gl
 				GL_CHECK(glDeleteFramebuffers(1, &m_msaaBackBufferFbo) );
 				m_msaaBackBufferFbo = 0;
 
-				if (0 != m_msaaBlitProgram)
+				if (0 != m_msaaBackBufferTextures[0])
 				{
 					GL_CHECK(glDeleteTextures(BX_COUNTOF(m_msaaBackBufferTextures), m_msaaBackBufferTextures) );
 					m_msaaBackBufferTextures[0] = 0;
 					m_msaaBackBufferTextures[1] = 0;
-
-					GL_CHECK(glDeleteProgram(m_msaaBlitProgram) );
-					m_msaaBlitProgram = 0;
 				}
 				else if (0 != m_msaaBackBufferRbos[0])
 				{
@@ -4879,12 +4916,9 @@ namespace bgfx { namespace gl
 				const uint32_t width  = m_mainSwapChain.width;
 				const uint32_t height = m_mainSwapChain.height;
 
-				if (0 != m_msaaBlitProgram)
+				if (0 != m_msaaBackBufferTextures[0])
 				{
-					GL_CHECK(glUseProgram(m_msaaBlitProgram) );
-					GL_CHECK(glActiveTexture(GL_TEXTURE0) );
-					GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_msaaBackBufferTextures[0]) );
-					GL_CHECK(glDrawArrays(GL_TRIANGLES, 0, 3) );
+					blitTexture(m_msaaBackBufferTextures[0], width, height);
 				}
 				else
 				{
@@ -5862,12 +5896,9 @@ namespace bgfx { namespace gl
 		GLenum m_readPixelsFmt;
 		GLuint m_backBufferFbo;
 		GLuint m_msaaBackBufferFbo;
-		union
-		{
-			GLuint m_msaaBackBufferRbos[2];
-			GLuint m_msaaBackBufferTextures[2];
-		};
-		GLuint m_msaaBlitProgram;
+		GLuint m_msaaBackBufferRbos[2];
+		GLuint m_msaaBackBufferTextures[2];
+		GLuint m_blitProgram;
 		GlContext m_glctx;
 		bool m_needPresent;
 
@@ -8918,19 +8949,18 @@ namespace bgfx { namespace gl
 			return;
 		}
 
-		GL_CHECK(glDisable(GL_SCISSOR_TEST) );
-		GL_CHECK(glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo[0]) );
-		GL_CHECK(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0) );
-
 		if constexpr (BX_ENABLED(BGFX_CONFIG_RENDERER_OPENGLES) )
 		{
-			GL_CHECK(glUseProgram(s_renderGL->m_msaaBlitProgram) );
-			GL_CHECK(glActiveTexture(GL_TEXTURE0) );
-			GL_CHECK(glBindTexture(GL_TEXTURE_2D, m_swapChainColorTex) );
-			GL_CHECK(glDrawArrays(GL_TRIANGLES, 0, 3) );
+			resolveSwapChainFbo();
+
+			GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0) );
+			s_renderGL->blitTexture(m_swapChainColorTex, m_width, m_height);
 		}
 		else
 		{
+			GL_CHECK(glDisable(GL_SCISSOR_TEST) );
+			GL_CHECK(glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo[0]) );
+			GL_CHECK(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0) );
 			GL_CHECK(glBlitFramebuffer(
 				  0
 				, 0
