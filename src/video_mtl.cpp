@@ -21,95 +21,29 @@
 #			define BGFX_VIDEO_METAL_AV1 0
 #		endif // defined(__MAC_14_0) || defined(__IPHONE_17_0)
 
+#		if BX_PLATFORM_OSX && defined(__MAC_11_0)
+#			define BGFX_VIDEO_METAL_VP9 1
+#		else
+#			define BGFX_VIDEO_METAL_VP9 0
+#		endif // BX_PLATFORM_OSX && defined(__MAC_11_0)
+
 namespace bgfx { namespace mtl
 {
-	namespace hevc
+	namespace obu
 	{
-		enum NalUnitType
-		{
-			BLA_W_LP   = 16,
-			BLA_W_RADL = 17,
-			BLA_N_LP   = 18,
-			IDR_W_RADL = 19,
-			IDR_N_LP   = 20,
-			CRA_NUT    = 21,
-			VPS_NUT    = 32,
-			SPS_NUT    = 33,
-			PPS_NUT    = 34,
-		};
-
-		static constexpr uint32_t kNalHeaderSize    = 2;
-		static constexpr uint32_t kNalUnitTypeShift = 1;
-		static constexpr uint8_t  kNalUnitTypeMask  = 0x3f;
-
-		inline NalUnitType getNalUnitType(const uint8_t* _nal)
-		{
-			return NalUnitType( (_nal[0] >> kNalUnitTypeShift) & kNalUnitTypeMask);
-		}
-
-		inline bool isIrap(NalUnitType _type)
-		{
-			return bx::isInRange(_type, BLA_W_LP, CRA_NUT);
-		}
-	}
-
-	namespace h273
-	{
-		enum ColourPrimaries
-		{
-			CP_BT709       = 1,
-			CP_UNSPECIFIED = 2,
-		};
-
-		enum TransferCharacteristics
-		{
-			TC_UNSPECIFIED = 2,
-			TC_SRGB        = 13,
-		};
-
-		enum MatrixCoefficients
-		{
-			MC_IDENTITY    = 0,
-			MC_BT709       = 1,
-			MC_UNSPECIFIED = 2,
-			MC_BT601       = 6,
-			MC_SMPTE240M   = 7,
-			MC_BT2020_NCL  = 9,
-		};
-	}
-
-	namespace av1
-	{
-		enum ObuType
-		{
-			OBU_SEQUENCE_HEADER    = 1,
-			OBU_TEMPORAL_DELIMITER = 2,
-			OBU_FRAME_HEADER       = 3,
-			OBU_FRAME              = 6,
-		};
-
-		enum FrameType
-		{
-			KEY_FRAME = 0,
-		};
-
-		enum Profile
-		{
-			PROFILE_MAIN         = 0,
-			PROFILE_HIGH         = 1,
-			PROFILE_PROFESSIONAL = 2,
-		};
-
-		static constexpr uint32_t kObuTypeShift          = 3;
-		static constexpr uint8_t  kObuTypeMask           = 0xf;
-		static constexpr uint8_t  kObuExtensionFlag      = 0x4;
-		static constexpr uint8_t  kObuHasSizeField       = 0x2;
-		static constexpr uint32_t kObuHeaderMaxSize      = 8;
-		static constexpr uint32_t kMaxLeadingZeros       = 32;
+		static constexpr uint32_t kTypeShift             = 3;
+		static constexpr uint8_t  kExtensionFlag         = 0x4;
+		static constexpr uint8_t  kHasSizeField          = 0x2;
+		static constexpr uint32_t kHeaderMaxSize         = 8;
 		static constexpr uint8_t  kLeb128ValueMask       = 0x7f;
 		static constexpr uint8_t  kLeb128ContinuationBit = 0x80;
 		static constexpr uint8_t  kAv1CMarkerVersion     = 0x81;
 	}
+
+#if BGFX_VIDEO_METAL_VP9
+	static constexpr uint8_t  kVpcCVersion         = 1;
+	static constexpr uint8_t  kVpcCUnspecified     = 2;
+#endif // BGFX_VIDEO_METAL_VP9
 
 	static constexpr uint32_t kNalLengthSize       = 4;
 	static constexpr uint32_t kMaxParameterSets    = 16;
@@ -200,21 +134,6 @@ namespace bgfx { namespace mtl
 		return outPos;
 	}
 
-	static bool peekHevcAuIsIrap(const uint8_t* _data, uint32_t _size)
-	{
-		bool irap = false;
-
-		visitAnnexBNalUnits(_data, _size, [&](const uint8_t* _nal, uint32_t _nalSize)
-		{
-			if (hevc::kNalHeaderSize <= _nalSize)
-			{
-				irap |= hevc::isIrap(hevc::getNalUnitType(_nal) );
-			}
-		});
-
-		return irap;
-	}
-
 	static uint8_t getMatrixCoefficients(CMVideoFormatDescriptionRef _formatDesc)
 	{
 		CFTypeRef matrix = CMFormatDescriptionGetExtension(_formatDesc, kCMFormatDescriptionExtension_YCbCrMatrix);
@@ -240,308 +159,54 @@ namespace bgfx { namespace mtl
 		return h273::MC_BT709;
 	}
 
-	struct Av1BitReader
+	static uint8_t parseHevcSpsBitDepth(const uint8_t* _nal, uint32_t _size)
 	{
-		Av1BitReader(const uint8_t* _data, uint32_t _size)
-			: data(_data)
-			, size(_size)
-			, pos(0)
+		uint8_t rbsp[256];
+		const uint32_t size = stripEmulationPrevention(rbsp, _nal, bx::min<uint32_t>(_size, sizeof(rbsp) ) );
+
+		h265::Bitstream bs;
+		bs.init(rbsp, size);
+
+		h265::NALHeader nal;
+		h265::SPS       sps = {};
+
+		if (!h265::read_nal_header(&nal, &bs) )
 		{
+			return 8;
 		}
 
-		uint32_t read(uint32_t _bits)
+		h265::read_sps(&sps, &bs);
+
+		if (8 < uint32_t(sps.bit_depth_luma_minus8)
+		||  8 < uint32_t(sps.bit_depth_chroma_minus8) )
 		{
-			uint32_t value = 0;
-
-			for (uint32_t ii = 0; ii < _bits; ++ii)
-			{
-				const uint32_t byte = pos >> 3;
-				const uint32_t bit  = byte < size
-					? (data[byte] >> (7 - (pos & 7) ) ) & 1
-					: 0
-					;
-
-				value = (value << 1) | bit;
-				++pos;
-			}
-
-			return value;
+			return 8;
 		}
 
-		uint32_t uvlc()
-		{
-			uint32_t leadingZeros = 0;
-
-			while (leadingZeros < av1::kMaxLeadingZeros
-			&&     0 == read(1) )
-			{
-				++leadingZeros;
-			}
-
-			if (av1::kMaxLeadingZeros <= leadingZeros)
-			{
-				return UINT32_MAX;
-			}
-
-			return read(leadingZeros) + (1u << leadingZeros) - 1;
-		}
-
-		bool overrun() const
-		{
-			return pos > size*8;
-		}
-
-		const uint8_t* data;
-		uint32_t       size;
-		uint32_t       pos;
-	};
-
-	struct Av1SequenceHeader
-	{
-		uint32_t maxWidth;
-		uint32_t maxHeight;
-		uint8_t  profile;
-		uint8_t  levelIdx;
-		uint8_t  tier;
-		uint8_t  highBitdepth;
-		uint8_t  twelveBit;
-		uint8_t  monochrome;
-		uint8_t  subsamplingX;
-		uint8_t  subsamplingY;
-		uint8_t  chromaSamplePosition;
-		uint8_t  reducedStillPictureHeader;
-		uint8_t  matrixCoefficients;
-		uint8_t  colorRange;
-	};
-
-	static bool parseAv1SequenceHeader(const uint8_t* _data, uint32_t _size, Av1SequenceHeader& _out)
-	{
-		Av1BitReader br(_data, _size);
-
-		_out = {};
-		_out.profile = uint8_t(br.read(3) );
-		br.read(1);
-		_out.reducedStillPictureHeader = uint8_t(br.read(1) );
-
-		bool     decoderModelInfoPresent = false;
-		uint32_t bufferDelayLength       = 0;
-
-		if (_out.reducedStillPictureHeader)
-		{
-			_out.levelIdx = uint8_t(br.read(5) );
-		}
-		else
-		{
-			if (0 != br.read(1) )
-			{
-				br.read(32);
-				br.read(32);
-
-				if (0 != br.read(1) )
-				{
-					br.uvlc();
-				}
-
-				decoderModelInfoPresent = 0 != br.read(1);
-
-				if (decoderModelInfoPresent)
-				{
-					bufferDelayLength = br.read(5) + 1;
-					br.read(32);
-					br.read(5);
-					br.read(5);
-				}
-			}
-
-			const bool     initialDisplayDelayPresent = 0 != br.read(1);
-			const uint32_t numOperatingPoints         = br.read(5) + 1;
-
-			for (uint32_t ii = 0; ii < numOperatingPoints; ++ii)
-			{
-				br.read(12);
-				const uint32_t levelIdx = br.read(5);
-				const uint32_t tier     = 7 < levelIdx ? br.read(1) : 0;
-
-				if (0 == ii)
-				{
-					_out.levelIdx = uint8_t(levelIdx);
-					_out.tier     = uint8_t(tier);
-				}
-
-				if (decoderModelInfoPresent
-				&&  0 != br.read(1) )
-				{
-					br.read(bufferDelayLength);
-					br.read(bufferDelayLength);
-					br.read(1);
-				}
-
-				if (initialDisplayDelayPresent
-				&&  0 != br.read(1) )
-				{
-					br.read(4);
-				}
-			}
-		}
-
-		const uint32_t widthBits  = br.read(4) + 1;
-		const uint32_t heightBits = br.read(4) + 1;
-		_out.maxWidth  = br.read(widthBits)  + 1;
-		_out.maxHeight = br.read(heightBits) + 1;
-
-		if (!_out.reducedStillPictureHeader
-		&&  0 != br.read(1) )
-		{
-			br.read(4);
-			br.read(3);
-		}
-
-		br.read(3);
-
-		if (!_out.reducedStillPictureHeader)
-		{
-			br.read(4);
-			const bool enableOrderHint = 0 != br.read(1);
-
-			if (enableOrderHint)
-			{
-				br.read(2);
-			}
-
-			const uint32_t forceScreenContentTools = 0 != br.read(1) ? 2 : br.read(1);
-
-			if (0 < forceScreenContentTools
-			&&  0 == br.read(1) )
-			{
-				br.read(1);
-			}
-
-			if (enableOrderHint)
-			{
-				br.read(3);
-			}
-		}
-
-		br.read(3);
-
-		_out.highBitdepth = uint8_t(br.read(1) );
-		_out.twelveBit    = av1::PROFILE_PROFESSIONAL == _out.profile && _out.highBitdepth ? uint8_t(br.read(1) ) : 0;
-		_out.monochrome   = av1::PROFILE_HIGH == _out.profile ? 0 : uint8_t(br.read(1) );
-
-		uint32_t colorPrimaries = h273::CP_UNSPECIFIED;
-		uint32_t transfer       = h273::TC_UNSPECIFIED;
-		uint32_t matrix         = h273::MC_UNSPECIFIED;
-
-		if (0 != br.read(1) )
-		{
-			colorPrimaries = br.read(8);
-			transfer       = br.read(8);
-			matrix         = br.read(8);
-		}
-
-		_out.matrixCoefficients = uint8_t(matrix);
-
-		if (_out.monochrome)
-		{
-			_out.colorRange   = uint8_t(br.read(1) );
-			_out.subsamplingX = 1;
-			_out.subsamplingY = 1;
-		}
-		else if (h273::CP_BT709   == colorPrimaries
-		     &&  h273::TC_SRGB     == transfer
-		     &&  h273::MC_IDENTITY == matrix)
-		{
-			_out.colorRange = 1;
-		}
-		else
-		{
-			_out.colorRange = uint8_t(br.read(1) );
-
-			if (av1::PROFILE_MAIN == _out.profile)
-			{
-				_out.subsamplingX = 1;
-				_out.subsamplingY = 1;
-			}
-			else if (av1::PROFILE_PROFESSIONAL == _out.profile)
-			{
-				if (_out.twelveBit)
-				{
-					_out.subsamplingX = uint8_t(br.read(1) );
-					_out.subsamplingY = _out.subsamplingX ? uint8_t(br.read(1) ) : 0;
-				}
-				else
-				{
-					_out.subsamplingX = 1;
-				}
-			}
-
-			if (_out.subsamplingX
-			&&  _out.subsamplingY)
-			{
-				_out.chromaSamplePosition = uint8_t(br.read(2) );
-			}
-		}
-
-		return !br.overrun()
-			&& 0 != _out.maxWidth
-			&& 0 != _out.maxHeight
-			;
+		return getH265BitDepth(sps);
 	}
 
 	template <typename Fn>
 	static uint32_t visitObus(const uint8_t* _data, uint32_t _size, Fn _visit)
 	{
 		uint32_t count = 0;
-		uint32_t pos   = 0;
 
-		while (pos < _size)
+		forEachObu(_data, _size, [&](const av1::OBUHeader& _obu, const uint8_t* _payload)
 		{
-			const uint8_t header       = _data[pos];
-			const uint8_t type         = (header >> av1::kObuTypeShift) & av1::kObuTypeMask;
-			const bool    hasExtension = 0 != (header & av1::kObuExtensionFlag);
-			const bool    hasSize      = 0 != (header & av1::kObuHasSizeField);
-
-			uint32_t payload = pos + 1 + (hasExtension ? 1 : 0);
-
-			if (_size < payload)
-			{
-				break;
-			}
-
-			uint32_t size = _size - payload;
-
-			if (hasSize)
-			{
-				size = 0;
-
-				for (uint32_t shift = 0; payload < _size && shift < 32; shift += 7)
-				{
-					const uint8_t byte = _data[payload++];
-					size |= uint32_t(byte & av1::kLeb128ValueMask) << shift;
-
-					if (0 == (byte & av1::kLeb128ContinuationBit) )
-					{
-						break;
-					}
-				}
-
-				size = bx::min(size, _size - payload);
-			}
-
-			_visit(type, hasExtension ? _data[pos+1] : uint8_t(0), hasExtension, &_data[payload], size);
-
+			const uint8_t* header = _payload - _obu.header_size;
+			_visit(_obu.type, _obu.has_extension ? header[1] : uint8_t(0), 0 != _obu.has_extension, _payload, _obu.payload_size);
 			count++;
-			pos = payload + size;
-		}
+			return true;
+		});
 
 		return count;
 	}
 
-	static uint32_t writeObuWithSize(uint8_t* _out, uint8_t _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
+	static uint32_t writeObuWithSize(uint8_t* _out, av1::OBU_TYPE _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
 	{
 		uint32_t outPos = 0;
 
-		_out[outPos++] = uint8_t( (_type << av1::kObuTypeShift) | (_hasExtension ? av1::kObuExtensionFlag : 0) | av1::kObuHasSizeField);
+		_out[outPos++] = uint8_t( (_type << obu::kTypeShift) | (_hasExtension ? obu::kExtensionFlag : 0) | obu::kHasSizeField);
 
 		if (_hasExtension)
 		{
@@ -552,9 +217,9 @@ namespace bgfx { namespace mtl
 
 		do
 		{
-			uint8_t byte = uint8_t(size & av1::kLeb128ValueMask);
+			uint8_t byte = uint8_t(size & obu::kLeb128ValueMask);
 			size >>= 7;
-			_out[outPos++] = uint8_t(byte | (0 != size ? av1::kLeb128ContinuationBit : 0) );
+			_out[outPos++] = uint8_t(byte | (0 != size ? obu::kLeb128ContinuationBit : 0) );
 		}
 		while (0 != size);
 
@@ -567,53 +232,15 @@ namespace bgfx { namespace mtl
 	{
 		uint32_t outPos = 0;
 
-		visitObus(_data, _size, [&](uint8_t _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
+		visitObus(_data, _size, [&](av1::OBU_TYPE _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
 		{
-			if (av1::OBU_TEMPORAL_DELIMITER != _type)
+			if (av1::OBU_TYPE_TEMPORAL_DELIMITER != _type)
 			{
 				outPos += writeObuWithSize(&_out[outPos], _type, _extension, _hasExtension, _payload, _payloadSize);
 			}
 		});
 
 		return outPos;
-	}
-
-	static bool peekAv1AuIsKeyFrame(const uint8_t* _data, uint32_t _size, bool _reducedStillPictureHeader)
-	{
-		bool seen = false;
-		bool key  = false;
-
-		visitObus(_data, _size, [&](uint8_t _type, uint8_t, bool, const uint8_t* _payload, uint32_t _payloadSize)
-		{
-			if (seen
-			|| (av1::OBU_FRAME_HEADER != _type && av1::OBU_FRAME != _type)
-			||  0 == _payloadSize)
-			{
-				return;
-			}
-
-			seen = true;
-
-			if (_reducedStillPictureHeader)
-			{
-				key = true;
-				return;
-			}
-
-			Av1BitReader br(_payload, _payloadSize);
-
-			if (0 != br.read(1) )
-			{
-				return;
-			}
-
-			const uint32_t frameType = br.read(2);
-			const bool     showFrame = 0 != br.read(1);
-
-			key = av1::KEY_FRAME == frameType && showFrame;
-		});
-
-		return key;
 	}
 
 	struct VideoDecoderMtl
@@ -633,6 +260,7 @@ namespace bgfx { namespace mtl
 			, m_session(NULL)
 			, m_textureCache(NULL)
 			, m_codec(VideoCodec::Count)
+			, m_bitDepth(8)
 			, m_dstWidth(0)
 			, m_dstHeight(0)
 			, m_initFlags(0)
@@ -644,6 +272,7 @@ namespace bgfx { namespace mtl
 			, m_sessionFailed(false)
 		{
 			bx::memSet(&m_av1, 0, sizeof(m_av1) );
+			bx::memSet(&m_vp9, 0, sizeof(m_vp9) );
 			bx::memSet(m_yuvToRgb, 0, sizeof(m_yuvToRgb) );
 
 			for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
@@ -682,6 +311,10 @@ namespace bgfx { namespace mtl
 				created = createAv1FormatDescription(_init);
 				break;
 
+			case VideoCodec::VP9:
+				created = createVp9FormatDescription(_init);
+				break;
+
 			default:
 				break;
 			}
@@ -691,13 +324,18 @@ namespace bgfx { namespace mtl
 				return false;
 			}
 
-			if (VideoCodec::AV1 == m_codec)
+			if (VideoCodec::VP9 == m_codec)
 			{
-				getYuvToRgb(m_yuvToRgb, m_av1.matrixCoefficients, false);
+				getYuvToRgb(m_yuvToRgb, m_vp9);
 			}
 			else
 			{
-				getYuvToRgb(m_yuvToRgb, getMatrixCoefficients(m_formatDesc), false);
+				getYuvToRgb(
+					  m_yuvToRgb
+					, VideoCodec::AV1 == m_codec ? uint8_t(m_av1.color_config.matrix_coefficients) : getMatrixCoefficients(m_formatDesc)
+					, false
+					, 8 < m_bitDepth ? 10 : 8
+					);
 			}
 
 			if (!createSession() )
@@ -741,16 +379,13 @@ namespace bgfx { namespace mtl
 
 				if (isHevc)
 				{
-					if (_nalSize < hevc::kNalHeaderSize)
-					{
-						return;
-					}
+					const uint8_t nalType = getH265NalType(_nal, _nalSize);
+					keep = bx::isInRange<uint8_t>(nalType, h265::NAL_UNIT_TYPE_VPS, h265::NAL_UNIT_TYPE_PPS);
 
-					const hevc::NalUnitType nalType = hevc::getNalUnitType(_nal);
-					keep = hevc::VPS_NUT == nalType
-						|| hevc::SPS_NUT == nalType
-						|| hevc::PPS_NUT == nalType
-						;
+					if (h265::NAL_UNIT_TYPE_SPS == nalType)
+					{
+						m_bitDepth = bx::max(m_bitDepth, parseHevcSpsBitDepth(_nal, _nalSize) );
+					}
 				}
 				else
 				{
@@ -830,9 +465,9 @@ namespace bgfx { namespace mtl
 			uint8_t        seqExtension   = 0;
 			bool           seqHasExtension = false;
 
-			visitObus(_init.parameterSets, _init.parameterSetsSize, [&](uint8_t _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
+			visitObus(_init.parameterSets, _init.parameterSetsSize, [&](av1::OBU_TYPE _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
 			{
-				if (av1::OBU_SEQUENCE_HEADER == _type
+				if (av1::OBU_TYPE_SEQUENCE_HEADER == _type
 				&&  NULL == seqPayload)
 				{
 					seqPayload      = _payload;
@@ -842,38 +477,101 @@ namespace bgfx { namespace mtl
 				}
 			});
 
+			av1::Bitstream seqBs;
+			seqBs.init(seqPayload, seqPayloadSize);
+
 			if (NULL == seqPayload
-			||  !parseAv1SequenceHeader(seqPayload, seqPayloadSize, m_av1) )
+			||  !av1::read_sequence_header(&m_av1, &seqBs) )
 			{
 				BX_TRACE("VideoDecoderMtl: no AV1 sequence header OBU found.");
 				return false;
 			}
 
+			m_bitDepth = 8 < m_av1.BitDepth ? 10 : 8;
+
+			const auto& color = m_av1.color_config;
+
 			const uint8_t av1c[4] =
 			{
-				av1::kAv1CMarkerVersion,
-				uint8_t( (m_av1.profile << 5) | m_av1.levelIdx),
-				uint8_t( (m_av1.tier         << 7)
-				       | (m_av1.highBitdepth << 6)
-				       | (m_av1.twelveBit    << 5)
-				       | (m_av1.monochrome   << 4)
-				       | (m_av1.subsamplingX << 3)
-				       | (m_av1.subsamplingY << 2)
-				       |  m_av1.chromaSamplePosition
-				       ),
+				obu::kAv1CMarkerVersion,
+				uint8_t( (m_av1.seq_profile << 5) | m_av1.seq_level_idx[0]),
+				uint8_t(0
+					| (m_av1.seq_tier[0]              << 7)
+					| (uint32_t(8 < m_av1.BitDepth)   << 6)
+					| (uint32_t(12 == m_av1.BitDepth) << 5)
+					| (color.mono_chrome              << 4)
+					| (color.subsampling_x            << 3)
+					| (color.subsampling_y            << 2)
+					|  color.chroma_sample_position
+					),
 				0,
 			};
 
-			uint8_t* seqObu = (uint8_t*)bx::allocPtr(g_allocatorBlk, seqPayloadSize + av1::kObuHeaderMaxSize);
-			const uint32_t seqObuSize = writeObuWithSize(seqObu, av1::OBU_SEQUENCE_HEADER, seqExtension, seqHasExtension, seqPayload, seqPayloadSize);
+			uint8_t* seqObu = (uint8_t*)bx::allocPtr(g_allocatorBlk, seqPayloadSize + obu::kHeaderMaxSize);
+			const uint32_t seqObuSize = writeObuWithSize(seqObu, av1::OBU_TYPE_SEQUENCE_HEADER, seqExtension, seqHasExtension, seqPayload, seqPayloadSize);
 
 			CFMutableDataRef av1cData = CFDataCreateMutable(kCFAllocatorDefault, 0);
 			CFDataAppendBytes(av1cData, av1c, sizeof(av1c) );
 			CFDataAppendBytes(av1cData, seqObu, seqObuSize);
 			bx::freePtr(seqObu);
 
-			const void* atomKeys[]   = { CFSTR("av1C") };
-			const void* atomValues[] = { av1cData };
+			return createAtomFormatDescription(
+				  kCMVideoCodecType_AV1
+				, CFSTR("av1C")
+				, av1cData
+				, int32_t(m_av1.max_frame_width_minus_1 + 1)
+				, int32_t(m_av1.max_frame_height_minus_1 + 1)
+				);
+#else
+			BX_UNUSED(_init);
+			return false;
+#endif // BGFX_VIDEO_METAL_AV1
+		}
+
+		bool createVp9FormatDescription(const VideoDecoderInit& _init)
+		{
+#if BGFX_VIDEO_METAL_VP9
+			if (!peekVp9Sequence(_init.parameterSets, _init.parameterSetsSize, m_vp9)
+			||  !isVp9SequenceDecodable(m_vp9) )
+			{
+				BX_TRACE("VideoDecoderMtl: no decodable VP9 key frame found.");
+				return false;
+			}
+
+			m_bitDepth = 8 < m_vp9.color.BitDepth ? 10 : 8;
+
+			const uint8_t vpcc[] =
+			{
+				kVpcCVersion, 0, 0, 0,
+				uint8_t(m_vp9.profile),
+				0,
+				uint8_t( (m_vp9.color.BitDepth << 4) | (0 != m_vp9.color.color_range) ),
+				kVpcCUnspecified,
+				kVpcCUnspecified,
+				getMatrixCoefficients(m_vp9),
+				0, 0,
+			};
+
+			CFMutableDataRef vpccData = CFDataCreateMutable(kCFAllocatorDefault, 0);
+			CFDataAppendBytes(vpccData, vpcc, sizeof(vpcc) );
+
+			return createAtomFormatDescription(
+				  kCMVideoCodecType_VP9
+				, CFSTR("vpcC")
+				, vpccData
+				, m_vp9.width
+				, m_vp9.height
+				);
+#else
+			BX_UNUSED(_init);
+			return false;
+#endif // BGFX_VIDEO_METAL_VP9
+		}
+
+		bool createAtomFormatDescription(CMVideoCodecType _codecType, CFStringRef _atomName, CFMutableDataRef _atom, int32_t _width, int32_t _height)
+		{
+			const void* atomKeys[]   = { _atomName };
+			const void* atomValues[] = { _atom };
 			CFDictionaryRef atoms = CFDictionaryCreate(
 				  kCFAllocatorDefault
 				, atomKeys
@@ -882,7 +580,7 @@ namespace bgfx { namespace mtl
 				, &kCFTypeDictionaryKeyCallBacks
 				, &kCFTypeDictionaryValueCallBacks
 				);
-			CFRelease(av1cData);
+			CFRelease(_atom);
 
 			const void* extKeys[]   = { kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms };
 			const void* extValues[] = { atoms };
@@ -898,9 +596,9 @@ namespace bgfx { namespace mtl
 
 			const OSStatus status = CMVideoFormatDescriptionCreate(
 				  kCFAllocatorDefault
-				, kCMVideoCodecType_AV1
-				, int32_t(m_av1.maxWidth)
-				, int32_t(m_av1.maxHeight)
+				, _codecType
+				, _width
+				, _height
 				, extensions
 				, &m_formatDesc
 				);
@@ -909,20 +607,19 @@ namespace bgfx { namespace mtl
 			if (noErr != status
 			||  NULL == m_formatDesc)
 			{
-				BX_TRACE("VideoDecoderMtl: CMVideoFormatDescriptionCreate(AV1) failed: %d", (int)status);
+				BX_TRACE("VideoDecoderMtl: CMVideoFormatDescriptionCreate failed: %d", (int)status);
 				return false;
 			}
 
 			return true;
-#else
-			BX_UNUSED(_init);
-			return false;
-#endif // BGFX_VIDEO_METAL_AV1
 		}
 
 		bool createSession()
 		{
-			const int32_t pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+			const int32_t pixelFormat = 8 < m_bitDepth
+				? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+				: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+				;
 
 			CFNumberRef     pixelFormatNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pixelFormat);
 			CFDictionaryRef ioSurfaceProps = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -1075,19 +772,6 @@ namespace bgfx { namespace mtl
 			}
 		}
 
-		bool peekAuIsKeyFrame(const uint8_t* _data, uint32_t _size) const
-		{
-			switch (m_codec)
-			{
-			case VideoCodec::H264: return peekAuIsIdr(_data, _size);
-			case VideoCodec::H265: return peekHevcAuIsIrap(_data, _size);
-			case VideoCodec::AV1:  return peekAv1AuIsKeyFrame(_data, _size, 0 != m_av1.reducedStillPictureHeader);
-			default: break;
-			}
-
-			return false;
-		}
-
 		bool decode(const VideoDecoderFrame& _frame, MTL::Texture* _dst)
 		{
 			if (NULL == m_formatDesc)
@@ -1108,7 +792,7 @@ namespace bgfx { namespace mtl
 				for (uint32_t ii = 0; ii < _frame.numAus; ++ii)
 				{
 					const uint32_t auSize = _frame.aus[ii].size;
-					m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, peekAuIsKeyFrame(bs, auSize) );
+					m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, peekAuIsKey(m_codec, bs, auSize) );
 					bs += auSize;
 				}
 			}
@@ -1191,9 +875,20 @@ namespace bgfx { namespace mtl
 
 			if (VideoCodec::AV1 == m_codec)
 			{
-				const uint32_t numObus = visitObus(_bitstream, _bitstreamSize, [](uint8_t, uint8_t, bool, const uint8_t*, uint32_t) {});
-				sampleBytes = (uint8_t*)bx::allocPtr(g_allocatorBlk, _bitstreamSize + av1::kObuHeaderMaxSize*numObus);
+				const uint32_t numObus = visitObus(_bitstream, _bitstreamSize, [](av1::OBU_TYPE, uint8_t, bool, const uint8_t*, uint32_t) {});
+				sampleBytes = (uint8_t*)bx::allocPtr(g_allocatorBlk, _bitstreamSize + obu::kHeaderMaxSize*numObus);
 				sampleSize  = av1TemporalUnitToSample(sampleBytes, _bitstream, _bitstreamSize);
+			}
+			else if (VideoCodec::VP9 == m_codec)
+			{
+				if (0 == _bitstreamSize)
+				{
+					return false;
+				}
+
+				sampleBytes = (uint8_t*)bx::allocPtr(g_allocatorBlk, _bitstreamSize);
+				sampleSize  = _bitstreamSize;
+				bx::memCopy(sampleBytes, _bitstream, _bitstreamSize);
 			}
 			else
 			{
@@ -1262,14 +957,26 @@ namespace bgfx { namespace mtl
 				return false;
 			}
 
-			const uint32_t poolIdx = pickReorderSlotOrEvictOldest(m_reorderPool, kVideoMaxReorderInFlight);
-			releasePicture(poolIdx);
+			uintptr_t refCon = kVideoMaxReorderInFlight;
 
-			ReorderedPicture& pic = m_reorderPool[poolIdx];
-			pic.displayOrder = int32_t(m_decodeCounter++ & 0x7fffffff);
-			pic.ptsUs        = _ptsUs;
+			const bool shown = false
+				|| VideoCodec::VP9 != m_codec
+				|| peekVp9AuIsShown(_bitstream, _bitstreamSize)
+				;
 
-			const uintptr_t refCon = (uintptr_t(pic.generation) << 32) | uintptr_t(poolIdx);
+			uint32_t poolIdx = kVideoMaxReorderInFlight;
+
+			if (shown)
+			{
+				poolIdx = pickReorderSlotOrEvictOldest(m_reorderPool, kVideoMaxReorderInFlight);
+				releasePicture(poolIdx);
+
+				ReorderedPicture& pic = m_reorderPool[poolIdx];
+				pic.displayOrder = int32_t(m_decodeCounter++ & 0x7fffffff);
+				pic.ptsUs        = _ptsUs;
+
+				refCon = (uintptr_t(pic.generation) << 32) | uintptr_t(poolIdx);
+			}
 
 			VTDecodeInfoFlags infoFlags = 0;
 			status = VTDecompressionSessionDecodeFrame(
@@ -1285,7 +992,12 @@ namespace bgfx { namespace mtl
 			if (noErr != status)
 			{
 				BX_TRACE("VideoDecoderMtl: VTDecompressionSessionDecodeFrame failed: %d", (int)status);
-				releasePicture(poolIdx);
+
+				if (shown)
+				{
+					releasePicture(poolIdx);
+				}
+
 				destroySession();
 				return false;
 			}
@@ -1329,7 +1041,7 @@ namespace bgfx { namespace mtl
 				, m_textureCache
 				, pic
 				, NULL
-				, MTLPixelFormatR8Unorm
+				, 8 < m_bitDepth ? MTLPixelFormatR16Unorm : MTLPixelFormatR8Unorm
 				, yWidth, yHeight, 0
 				, &yMtlTex
 				);
@@ -1347,7 +1059,7 @@ namespace bgfx { namespace mtl
 				, m_textureCache
 				, pic
 				, NULL
-				, MTLPixelFormatRG8Unorm
+				, 8 < m_bitDepth ? MTLPixelFormatRG16Unorm : MTLPixelFormatRG8Unorm
 				, cWidth, cHeight, 1
 				, &cMtlTex
 				);
@@ -1473,8 +1185,10 @@ namespace bgfx { namespace mtl
 		bx::Mutex         m_poolMutex;
 		AuQueue           m_auQueue;
 		ReorderedPicture  m_reorderPool[kVideoMaxReorderInFlight];
-		Av1SequenceHeader m_av1;
+		av1::SequenceHeader m_av1;
+		Vp9Sequence       m_vp9;
 		VideoCodec::Enum  m_codec;
+		uint8_t           m_bitDepth;
 		uint16_t          m_dstWidth;
 		uint16_t          m_dstHeight;
 		uint32_t          m_initFlags;
@@ -1531,11 +1245,21 @@ namespace bgfx { namespace mtl
 #if BGFX_VIDEO_METAL_AV1
 		{ VideoCodec::AV1,  kCMVideoCodecType_AV1,  BGFX_CAPS_VIDEO_CODEC_BIT_8 | BGFX_CAPS_VIDEO_CODEC_BIT_10, BGFX_CAPS_VIDEO_CODEC_CHROMA_420 },
 #endif // BGFX_VIDEO_METAL_AV1
+#if BGFX_VIDEO_METAL_VP9
+		{ VideoCodec::VP9,  kCMVideoCodecType_VP9,  BGFX_CAPS_VIDEO_CODEC_BIT_8 | BGFX_CAPS_VIDEO_CODEC_BIT_10, BGFX_CAPS_VIDEO_CODEC_CHROMA_420 },
+#endif // BGFX_VIDEO_METAL_VP9
 	};
 
 	void initVideoDecoder()
 	{
 		bool anySupported = false;
+
+#if BGFX_VIDEO_METAL_VP9
+		if (__builtin_available(macOS 11.0, *) )
+		{
+			VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
+		}
+#endif // BGFX_VIDEO_METAL_VP9
 
 		for (uint32_t ii = 0; ii < BX_COUNTOF(s_probes); ++ii)
 		{

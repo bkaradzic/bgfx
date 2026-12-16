@@ -228,7 +228,8 @@ class VideoCodec(enum.IntEnum):
 	H264 = 0
 	H265 = 1
 	AV1 = 2
-	Count = 3
+	VP9 = 3
+	Count = 4
 
 class Topology(enum.IntEnum):
 	TriList = 0
@@ -923,7 +924,7 @@ Caps._fields_ = [
 	("limits", CapsLimits),
 	("colorSpace", (ctypes.c_bool * 5)),
 	("formats", (ctypes.c_uint32 * 105)),
-	("codecs", (ctypes.c_uint32 * 3)),
+	("codecs", (ctypes.c_uint32 * 4)),
 ]
 
 InternalData._fields_ = [

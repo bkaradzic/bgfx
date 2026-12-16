@@ -10,8 +10,7 @@
 #	include "video_d3d11.h"
 
 #	if BGFX_CONFIG_VIDEO_DIRECT3D11
-#		include "video.h"
-#		include <dxva.h>
+#		include "video_dxva.h"
 
 namespace bgfx { namespace d3d11
 {
@@ -31,10 +30,9 @@ namespace bgfx { namespace d3d11
 	static const GUID DXVA2_ModeHEVC_VLD_Main         = { 0x5b11d51b, 0x2f4c, 0x4452, { 0xbc, 0xc3, 0x09, 0xf2, 0xa1, 0x16, 0x0c, 0xc0 } };
 	static const GUID DXVA2_ModeHEVC_VLD_Main10       = { 0x107af0e0, 0xef1a, 0x4d19, { 0xab, 0xa8, 0x67, 0xa1, 0x63, 0x07, 0x3d, 0x13 } };
 	static const GUID DXVA2_NoEncrypt                 = { 0x1b81bed0, 0xa0c7, 0x11d3, { 0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5 } };
-	static const GUID DXVA_ModeAV1_VLD_12bit_Profile2 = { 0x17127009, 0xa00f, 0x4ce1, { 0x99, 0x4e, 0xbf, 0x40, 0x81, 0xf6, 0xf3, 0xf0 } };
 	static const GUID DXVA_ModeAV1_VLD_Profile0       = { 0xb8be4ccb, 0xcf53, 0x46ba, { 0x8d, 0x59, 0xd6, 0xb8, 0xa6, 0xda, 0x5d, 0x2a } };
-	static const GUID DXVA_ModeAV1_VLD_Profile1       = { 0x6936ff0f, 0x45b1, 0x4163, { 0x9c, 0xc1, 0x64, 0x6e, 0xf6, 0x94, 0x6e, 0xea } };
-	static const GUID DXVA_ModeAV1_VLD_Profile2       = { 0x0c5f2aa1, 0xe541, 0x4089, { 0xbb, 0x7b, 0x98, 0x11, 0x0a, 0x19, 0xd7, 0xc8 } };
+	static const GUID DXVA_ModeVP9_VLD_10bit_Profile2 = { 0xa4c749ef, 0x6ecf, 0x48aa, { 0x84, 0x48, 0x50, 0xa7, 0xa1, 0x16, 0x5f, 0xf7 } };
+	static const GUID DXVA_ModeVP9_VLD_Profile0       = { 0x463707f8, 0xa1d0, 0x4585, { 0x87, 0x6d, 0x83, 0xaa, 0x6d, 0x60, 0xb8, 0x9e } };
 
 	struct VideoDecoderD3D11
 	{
@@ -42,62 +40,98 @@ namespace bgfx { namespace d3d11
 
 		struct ReorderedPicture
 		{
-			int32_t slotIndex;
-			int32_t displayOrder;
-			int64_t ptsUs;
+			int32_t                   slotIndex;
+			int32_t                   displayOrder;
+			int64_t                   ptsUs;
+			ID3D11Texture2D*          texture;
+			ID3D11ShaderResourceView* srvY;
+			ID3D11ShaderResourceView* srvCbCr;
+			uint32_t                  width;
+			uint32_t                  height;
+			DXGI_FORMAT               format;
+			float                     yuvToRgb[12];
 		};
 
-		struct DpbState
+		struct StreamConfig : VideoStreamDesc
 		{
-			int32_t poc;
-			int32_t frameNum;
+			GUID guid;
 		};
+
+		template <typename SequenceT>
+		static void makeConfig(StreamConfig& _out, const SequenceT& _seq)
+		{
+			bx::memSet(&_out, 0, sizeof(_out) );
+			getVideoStreamDesc(_out, _seq);
+
+			switch (_out.codec)
+			{
+			case VideoCodec::H264:
+				_out.guid        = DXVA2_ModeH264_E;
+				_out.numDpbSlots = kNumDpbSlots;
+				break;
+
+			case VideoCodec::H265: _out.guid = 8 < _out.bitDepth ? DXVA2_ModeHEVC_VLD_Main10       : DXVA2_ModeHEVC_VLD_Main;   break;
+			case VideoCodec::AV1:  _out.guid = DXVA_ModeAV1_VLD_Profile0;                                                         break;
+			default:               _out.guid = 8 < _out.bitDepth ? DXVA_ModeVP9_VLD_10bit_Profile2 : DXVA_ModeVP9_VLD_Profile0; break;
+			}
+		}
+
+		struct DecoderBuffer
+		{
+			D3D11_VIDEO_DECODER_BUFFER_TYPE type;
+			const void*                     data;
+			uint32_t                        size;
+		};
+
+		bool isCurrentConfig(const StreamConfig& _config) const
+		{
+			return true
+				&& NULL != m_decoder
+				&& 0 == bx::memCmp(&_config, &m_streamConfig, sizeof(StreamConfig) )
+				;
+		}
 
 		VideoDecoderD3D11()
 			: m_renderer(NULL)
 			, m_videoDevice(NULL)
 			, m_videoContext(NULL)
 			, m_decoder(NULL)
-			, m_codedWidth(0)
-			, m_codedHeight(0)
+			, m_dpbArray(NULL)
 			, m_dstWidth(0)
 			, m_dstHeight(0)
 			, m_numDpbSlots(kNumDpbSlots)
 			, m_nextSlot(0)
 			, m_currentSlot(0)
-			, m_numActiveRefs(0)
-			, m_prevPocLsb(0)
-			, m_prevPocMsb(0)
+			, m_displayOrderNext(0)
 			, m_displayedSlot(-1)
 			, m_prevDisplayedSlot(-1)
+			, m_decodeFormat(DXGI_FORMAT_NV12)
 			, m_statusReportFeedback(0)
 			, m_initFlags(0)
 			, m_cachedAuBytes(0)
+			, m_codec(VideoCodec::H264)
+			, m_h264ReorderSlot(0)
+			, m_h264FirstPicture(false)
 		{
-			m_dpbArray = NULL;
-
-			bx::memSet(m_dpbViews,        0, sizeof(m_dpbViews) );
-			bx::memSet(m_reorderTex,      0, sizeof(m_reorderTex) );
-			bx::memSet(m_reorderSrvY,     0, sizeof(m_reorderSrvY) );
-			bx::memSet(m_reorderSrvCbCr,  0, sizeof(m_reorderSrvCbCr) );
-			bx::memSet(m_dpbState,        0, sizeof(m_dpbState) );
-			bx::memSet(m_referenceUsage,  0, sizeof(m_referenceUsage) );
-			bx::memSet(&m_spsActive,      0, sizeof(m_spsActive) );
-			bx::memSet(m_spsValid, 0, sizeof(m_spsValid) );
-			bx::memSet(m_ppsValid, 0, sizeof(m_ppsValid) );
-			bx::memSet(m_spsArray,        0, sizeof(m_spsArray) );
-			bx::memSet(m_ppsArray,        0, sizeof(m_ppsArray) );
-			bx::memSet(m_yuvToRgb,        0, sizeof(m_yuvToRgb) );
-			bx::memSet(&m_picture,        0, sizeof(m_picture) );
+			bx::memSet(m_dpbViews,       0, sizeof(m_dpbViews) );
+			bx::memSet(&m_picture,       0, sizeof(m_picture) );
+			bx::memSet(&m_streamConfig,  0, sizeof(m_streamConfig) );
+			bx::memSet(m_spsArray,       0, sizeof(m_spsArray) );
+			bx::memSet(m_ppsArray,       0, sizeof(m_ppsArray) );
+			bx::memSet(m_spsValid,       0, sizeof(m_spsValid) );
+			bx::memSet(m_ppsValid,       0, sizeof(m_ppsValid) );
+			bx::memSet(&m_h265,          0, sizeof(m_h265) );
+			resetH264Dpb(m_h264Dpb);
+			resetH265Dpb(m_h265Dpb);
+			bx::memSet(&m_av1,           0, sizeof(m_av1) );
+			bx::memSet(&m_vp9,           0, sizeof(m_vp9) );
+			bx::memSet(&m_vp9Sequence,   0, sizeof(m_vp9Sequence) );
+			bx::memSet(m_reorderPool,    0, sizeof(m_reorderPool) );
 
 			for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
 			{
-				m_reorderPool[ii] =
-				{
-					.slotIndex    = -1,
-					.displayOrder = -1,
-					.ptsUs        = 0,
-				};
+				m_reorderPool[ii].slotIndex    = -1;
+				m_reorderPool[ii].displayOrder = -1;
 			}
 		}
 
@@ -109,7 +143,10 @@ namespace bgfx { namespace d3d11
 			m_cachedAuBytes = (0 != _init.cachedAuBytes) ? _init.cachedAuBytes : (4u << 20);
 			m_auQueue.configure(m_cachedAuBytes, 0 != (m_initFlags & BGFX_VIDEO_DECODER_INIT_RETAIN) );
 
-			if (VideoCodec::H264 != _init.codec)
+			if (VideoCodec::H264 != _init.codec
+			&&  VideoCodec::H265 != _init.codec
+			&&  VideoCodec::AV1  != _init.codec
+			&&  VideoCodec::VP9  != _init.codec)
 			{
 				BX_TRACE("VideoDecoderD3D11: codec %d not yet supported on D3D11.", _init.codec);
 				return false;
@@ -122,29 +159,78 @@ namespace bgfx { namespace d3d11
 				return false;
 			}
 
-			h264::PPS ppsActive = {};
+			m_codec = _init.codec;
 
-			if (!parseParameterSets(m_spsArray, BX_COUNTOF(m_spsArray), m_ppsArray, BX_COUNTOF(m_ppsArray), m_spsActive, ppsActive, _init.parameterSets, _init.parameterSetsSize, m_spsValid, m_ppsValid) )
+			StreamConfig config;
+
+			if (VideoCodec::H265 == m_codec)
 			{
-				BX_TRACE("VideoDecoderD3D11: failed to parse SPS/PPS from parameter sets.");
-				return false;
+				parseH265ParameterSets(m_h265, _init.parameterSets, _init.parameterSetsSize);
+
+				const h265::SPS* sps = NULL;
+
+				for (uint32_t ii = 0; ii < kVideoMaxH265PpsCount && NULL == sps; ++ii)
+				{
+					if (isH265PictureDecodable(m_h265, int32_t(ii) ) )
+					{
+						sps = &m_h265.sps[m_h265.pps[ii].pps_seq_parameter_set_id];
+					}
+				}
+
+				if (NULL == sps)
+				{
+					BX_TRACE("VideoDecoderD3D11: no decodable H.265 SPS/PPS in parameter sets (8 or 10-bit 4:2:0 only).");
+					return false;
+				}
+
+				makeConfig(config, *sps);
+			}
+			else if (VideoCodec::AV1 == m_codec)
+			{
+				parseAv1ParameterSets(m_av1, _init.parameterSets, _init.parameterSetsSize);
+
+				if (!m_av1.seqValid
+				||  !isAv1SequenceDecodable(m_av1.seq) )
+				{
+					BX_TRACE("VideoDecoderD3D11: no decodable AV1 sequence header in parameter sets (8 or 10-bit 4:2:0 only).");
+					return false;
+				}
+
+				makeConfig(config, m_av1.seq);
+			}
+			else if (VideoCodec::VP9 == m_codec)
+			{
+				if (!peekVp9Sequence(_init.parameterSets, _init.parameterSetsSize, m_vp9Sequence)
+				||  !isVp9SequenceDecodable(m_vp9Sequence) )
+				{
+					BX_TRACE("VideoDecoderD3D11: no decodable VP9 key frame in parameter sets (8 or 10-bit 4:2:0 only).");
+					return false;
+				}
+
+				makeConfig(config, m_vp9Sequence);
+			}
+			else
+			{
+				h264::SPS spsActive = {};
+				h264::PPS ppsActive = {};
+
+				if (!parseParameterSets(m_spsArray, BX_COUNTOF(m_spsArray), m_ppsArray, BX_COUNTOF(m_ppsArray), spsActive, ppsActive, _init.parameterSets, _init.parameterSetsSize, m_spsValid, m_ppsValid) )
+				{
+					BX_TRACE("VideoDecoderD3D11: failed to parse SPS/PPS from parameter sets.");
+					return false;
+				}
+
+				if (!isH264SpsDecodable(spsActive) )
+				{
+					BX_TRACE("VideoDecoderD3D11: only 8-bit 4:2:0 (NV12) is supported.");
+					return false;
+				}
+
+				makeConfig(config, spsActive);
 			}
 
-			if (0 != m_spsActive.bit_depth_luma_minus8
-			||  0 != m_spsActive.bit_depth_chroma_minus8
-			||  1 != m_spsActive.chroma_format_idc)
-			{
-				BX_TRACE("VideoDecoderD3D11: only 8-bit 4:2:0 (NV12) is supported.");
-				return false;
-			}
-
-			getYuvToRgb(m_yuvToRgb, m_spsActive);
-			m_picture = getPictureRect(m_spsActive);
-
-			m_dstWidth    = _width;
-			m_dstHeight   = _height;
-			m_codedWidth  = (m_spsActive.pic_width_in_mbs_minus1 + 1) * 16;
-			m_codedHeight = (m_spsActive.pic_height_in_map_units_minus1 + 1) * 16 * (m_spsActive.frame_mbs_only_flag ? 1 : 2);
+			m_dstWidth  = _width;
+			m_dstHeight = _height;
 
 			HRESULT hr = s_videoD3D11.device->QueryInterface(IID_ID3D11VideoDevice, (void**)&m_videoDevice);
 
@@ -164,99 +250,158 @@ namespace bgfx { namespace d3d11
 				return false;
 			}
 
-			bool h264Supported = false;
-			const uint32_t decoderProfileCount = m_videoDevice->GetVideoDecoderProfileCount();
+			return configure(config);
+		}
 
-			for (uint32_t ii = 0; ii < decoderProfileCount; ++ii)
+		void releaseDecoder()
+		{
+			for (uint32_t ii = 0; ii < kNumDpbSlots; ++ii)
+			{
+				DX_RELEASE(m_dpbViews[ii], 0);
+			}
+
+			DX_RELEASE(m_dpbArray, 0);
+			DX_RELEASE(m_decoder, 0);
+		}
+
+		void releaseReorderPicture(ReorderedPicture& _picture)
+		{
+			DX_RELEASE(_picture.srvCbCr, 0);
+			DX_RELEASE(_picture.srvY, 0);
+			DX_RELEASE(_picture.texture, 0);
+		}
+
+		bool isProfileSupported(const GUID& _profile, DXGI_FORMAT _format)
+		{
+			const uint32_t numProfiles = m_videoDevice->GetVideoDecoderProfileCount();
+
+			for (uint32_t ii = 0; ii < numProfiles; ++ii)
 			{
 				GUID profile = {};
+
 				if (SUCCEEDED(m_videoDevice->GetVideoDecoderProfile(ii, &profile) )
-				&&  0 == bx::memCmp(&profile, &DXVA2_ModeH264_E, sizeof(GUID) ) )
+				&&  0 == bx::memCmp(&profile, &_profile, sizeof(GUID) ) )
 				{
-					h264Supported = true;
-					break;
+					BOOL supported = FALSE;
+					const HRESULT hr = m_videoDevice->CheckVideoDecoderFormat(&_profile, _format, &supported);
+
+					return SUCCEEDED(hr) && supported;
 				}
 			}
 
-			if (!h264Supported)
+			return false;
+		}
+
+		bool configure(const StreamConfig& _config)
+		{
+			if (isCurrentConfig(_config) )
 			{
-				BX_TRACE("VideoDecoderD3D11: H.264 NoFGT decode profile not supported by hardware.");
-				return false;
+				return true;
 			}
 
-			const uint32_t paddedWidth  = bx::strideAlign(m_codedWidth,  16);
-			const uint32_t paddedHeight = bx::strideAlign(m_codedHeight, 16);
+			const bool h264 = VideoCodec::H264 == m_codec;
+			const DXGI_FORMAT decodeFormat = 8 < _config.bitDepth ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
 
-			D3D11_VIDEO_DECODER_DESC decoderDesc
+			const bool keepDecoder = true
+				&& NULL != m_decoder
+				&& 0 == bx::memCmp(&_config.guid, &m_streamConfig.guid, sizeof(GUID) )
+				&& _config.codedWidth  == m_streamConfig.codedWidth
+				&& _config.codedHeight == m_streamConfig.codedHeight
+				&& _config.numDpbSlots == m_streamConfig.numDpbSlots
+				&& _config.bitDepth    == m_streamConfig.bitDepth
+				;
+
+			if (!keepDecoder)
 			{
-				.Guid         = DXVA2_ModeH264_E,
-				.SampleWidth  = paddedWidth,
-				.SampleHeight = paddedHeight,
-				.OutputFormat = DXGI_FORMAT_NV12,
-			};
+				releaseDecoder();
+				bx::memSet(&m_streamConfig, 0, sizeof(m_streamConfig) );
 
-			uint32_t configCount = 0;
-			hr = m_videoDevice->GetVideoDecoderConfigCount(&decoderDesc, &configCount);
-
-			if (FAILED(hr) || 0 == configCount)
-			{
-				BX_TRACE("VideoDecoderD3D11: GetVideoDecoderConfigCount failed (hr=0x%08x, count=%u).", hr, configCount);
-				return false;
-			}
-
-			D3D11_VIDEO_DECODER_CONFIG decoderConfig = {};
-			bool gotConfig = false;
-
-			for (uint32_t pass = 0; pass < 2 && !gotConfig; ++pass)
-			{
-				const UCHAR want = (0 == pass) ? 2 : 1;
-				for (uint32_t ii = 0; ii < configCount; ++ii)
+				if (!isProfileSupported(_config.guid, decodeFormat) )
 				{
-					D3D11_VIDEO_DECODER_CONFIG cfg = {};
-					if (FAILED(m_videoDevice->GetVideoDecoderConfig(&decoderDesc, ii, &cfg) ) )
-					{
-						continue;
-					}
+					BX_TRACE("VideoDecoderD3D11: %s %d-bit decode profile not supported by hardware."
+						, getVideoCodecName(m_codec)
+						, _config.bitDepth
+						);
+					return false;
+				}
 
-					const bool noEnc = true
-						&& 0 == bx::memCmp(&cfg.guidConfigBitstreamEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
-						&& 0 == bx::memCmp(&cfg.guidConfigMBcontrolEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
-						&& 0 == bx::memCmp(&cfg.guidConfigResidDiffEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
-						;
+				const uint32_t alignment = h264 ? 16 : 128;
+				const uint32_t width     = bx::strideAlign(_config.codedWidth,  alignment);
+				const uint32_t height    = bx::strideAlign(_config.codedHeight, alignment);
 
-					if (noEnc
-					&&  want == cfg.ConfigBitstreamRaw)
+				D3D11_VIDEO_DECODER_DESC decoderDesc
+				{
+					.Guid         = _config.guid,
+					.SampleWidth  = width,
+					.SampleHeight = height,
+					.OutputFormat = decodeFormat,
+				};
+
+				uint32_t configCount = 0;
+				HRESULT hr = m_videoDevice->GetVideoDecoderConfigCount(&decoderDesc, &configCount);
+
+				if (FAILED(hr)
+				||  0 == configCount)
+				{
+					BX_TRACE("VideoDecoderD3D11: GetVideoDecoderConfigCount failed (hr=0x%08x, count=%u).", hr, configCount);
+					return false;
+				}
+
+				D3D11_VIDEO_DECODER_CONFIG decoderConfig = {};
+				bool gotConfig = false;
+
+				for (uint32_t pass = h264 ? 0 : 1; pass < 2 && !gotConfig; ++pass)
+				{
+					const UCHAR want = (0 == pass) ? 2 : 1;
+
+					for (uint32_t ii = 0; ii < configCount; ++ii)
 					{
-						decoderConfig = cfg;
-						gotConfig     = true;
-						break;
+						D3D11_VIDEO_DECODER_CONFIG cfg = {};
+
+						if (FAILED(m_videoDevice->GetVideoDecoderConfig(&decoderDesc, ii, &cfg) ) )
+						{
+							continue;
+						}
+
+						const bool noEnc = true
+							&& 0 == bx::memCmp(&cfg.guidConfigBitstreamEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
+							&& 0 == bx::memCmp(&cfg.guidConfigMBcontrolEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
+							&& 0 == bx::memCmp(&cfg.guidConfigResidDiffEncryption, &DXVA2_NoEncrypt, sizeof(GUID) )
+							;
+
+						if (noEnc
+						&&  want == cfg.ConfigBitstreamRaw)
+						{
+							decoderConfig = cfg;
+							gotConfig     = true;
+							break;
+						}
 					}
 				}
-			}
 
-			if (!gotConfig)
-			{
-				BX_TRACE("VideoDecoderD3D11: no compatible D3D11_VIDEO_DECODER_CONFIG found.");
-				return false;
-			}
+				if (!gotConfig)
+				{
+					BX_TRACE("VideoDecoderD3D11: no compatible D3D11_VIDEO_DECODER_CONFIG found.");
+					return false;
+				}
 
-			hr = m_videoDevice->CreateVideoDecoder(&decoderDesc, &decoderConfig, &m_decoder);
+				hr = m_videoDevice->CreateVideoDecoder(&decoderDesc, &decoderConfig, &m_decoder);
 
-			if (FAILED(hr)
-			||  NULL == m_decoder)
-			{
-				BX_TRACE("VideoDecoderD3D11: CreateVideoDecoder failed (hr=0x%08x).", hr);
-				return false;
-			}
+				if (FAILED(hr)
+				||  NULL == m_decoder)
+				{
+					BX_TRACE("VideoDecoderD3D11: CreateVideoDecoder %ux%u failed (hr=0x%08x).", width, height, hr);
+					releaseDecoder();
+					return false;
+				}
 
-			{
 				D3D11_TEXTURE2D_DESC desc
 				{
-					.Width          = paddedWidth,
-					.Height         = paddedHeight,
+					.Width          = width,
+					.Height         = height,
 					.MipLevels      = 1,
-					.ArraySize      = m_numDpbSlots,
-					.Format         = DXGI_FORMAT_NV12,
+					.ArraySize      = _config.numDpbSlots,
+					.Format         = decodeFormat,
 					.SampleDesc     = { .Count = 1, .Quality = 0 },
 					.Usage          = D3D11_USAGE_DEFAULT,
 					.BindFlags      = D3D11_BIND_DECODER,
@@ -266,159 +411,107 @@ namespace bgfx { namespace d3d11
 
 				hr = s_videoD3D11.device->CreateTexture2D(&desc, NULL, &m_dpbArray);
 
-				if (FAILED(hr) || NULL == m_dpbArray)
+				if (FAILED(hr)
+				||  NULL == m_dpbArray)
 				{
 					BX_TRACE("VideoDecoderD3D11: DPB array texture create failed (hr=0x%08x).", hr);
+					releaseDecoder();
 					return false;
 				}
-			}
 
-			for (uint32_t slot = 0; slot < m_numDpbSlots; ++slot)
-			{
-				D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC viewDesc
+				for (uint32_t slot = 0; slot < _config.numDpbSlots; ++slot)
 				{
-					.DecodeProfile = DXVA2_ModeH264_E,
-					.ViewDimension = D3D11_VDOV_DIMENSION_TEXTURE2D,
-					.Texture2D     = { .ArraySlice = slot },
-				};
+					D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC viewDesc
+					{
+						.DecodeProfile = _config.guid,
+						.ViewDimension = D3D11_VDOV_DIMENSION_TEXTURE2D,
+						.Texture2D     = { .ArraySlice = slot },
+					};
 
-				hr = m_videoDevice->CreateVideoDecoderOutputView(m_dpbArray, &viewDesc, &m_dpbViews[slot]);
+					hr = m_videoDevice->CreateVideoDecoderOutputView(m_dpbArray, &viewDesc, &m_dpbViews[slot]);
 
-				if (FAILED(hr)
-				||  NULL == m_dpbViews[slot])
-				{
-					BX_TRACE("VideoDecoderD3D11: CreateVideoDecoderOutputView slot %u failed (hr=0x%08x).", slot, hr);
-					return false;
+					if (FAILED(hr)
+					||  NULL == m_dpbViews[slot])
+					{
+						BX_TRACE("VideoDecoderD3D11: CreateVideoDecoderOutputView slot %u failed (hr=0x%08x).", slot, hr);
+						releaseDecoder();
+						return false;
+					}
 				}
-			}
 
-			{
-				const uint32_t reorderW = m_picture.width;
-				const uint32_t reorderH = m_picture.height;
+				m_nextSlot      = 0;
+				m_currentSlot   = 0;
+
+				resetH264Dpb(m_h264Dpb);
+				clearH265References(m_h265Dpb);
+				resetAv1References(m_av1);
+				resetVp9References(m_vp9);
 
 				for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
 				{
-					D3D11_TEXTURE2D_DESC desc
-					{
-						.Width          = reorderW,
-						.Height         = reorderH,
-						.MipLevels      = 1,
-						.ArraySize      = 1,
-						.Format         = DXGI_FORMAT_NV12,
-						.SampleDesc     = { .Count = 1, .Quality = 0 },
-						.Usage          = D3D11_USAGE_DEFAULT,
-						.BindFlags      = D3D11_BIND_SHADER_RESOURCE,
-						.CPUAccessFlags = 0,
-						.MiscFlags      = 0,
-					};
-
-					hr = s_videoD3D11.device->CreateTexture2D(&desc, NULL, &m_reorderTex[ii]);
-
-					if (FAILED(hr)
-					||  NULL == m_reorderTex[ii])
-					{
-						BX_TRACE("VideoDecoderD3D11: reorder texture %u create failed (hr=0x%08x).", ii, hr);
-						return false;
-					}
-
-					ID3D11Device3* device3 = NULL;
-					hr = s_videoD3D11.device->QueryInterface(IID_ID3D11Device3, (void**)&device3);
-
-					if (FAILED(hr)
-					||  NULL == device3)
-					{
-						BX_TRACE("VideoDecoderD3D11: ID3D11Device3 not available, planar NV12 SRVs require it (hr=0x%08x).", hr);
-						return false;
-					}
-
-					ID3D11ShaderResourceView1* srv1 = NULL;
-
-					D3D11_SHADER_RESOURCE_VIEW_DESC1 srvDescY
-					{
-						.Format        = DXGI_FORMAT_R8_UNORM,
-						.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-						.Texture2D     = { .MostDetailedMip = 0, .MipLevels = 1, .PlaneSlice = 0 },
-					};
-
-					hr = device3->CreateShaderResourceView1(m_reorderTex[ii], &srvDescY, &srv1);
-
-					if (FAILED(hr)
-					||  NULL == srv1)
-					{
-						BX_TRACE("VideoDecoderD3D11: reorder R8 SRV %u failed (hr=0x%08x).", ii, hr);
-						DX_RELEASE_I(device3);
-						return false;
-					}
-
-					m_reorderSrvY[ii] = srv1;
-					srv1 = NULL;
-
-					D3D11_SHADER_RESOURCE_VIEW_DESC1 srvDescCbCr
-					{
-						.Format        = DXGI_FORMAT_R8G8_UNORM,
-						.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-						.Texture2D     = { .MostDetailedMip = 0, .MipLevels = 1, .PlaneSlice = 1 },
-					};
-
-					hr = device3->CreateShaderResourceView1(m_reorderTex[ii], &srvDescCbCr, &srv1);
-
-					if (FAILED(hr)
-					||  NULL == srv1)
-					{
-						BX_TRACE("VideoDecoderD3D11: reorder R8G8 SRV %u failed (hr=0x%08x).", ii, hr);
-						DX_RELEASE_I(device3);
-						return false;
-					}
-
-					m_reorderSrvCbCr[ii] = srv1;
-
-					DX_RELEASE_I(device3);
+					m_reorderPool[ii].slotIndex = -1;
 				}
 			}
 
-			BX_TRACE("VideoDecoderD3D11: H.264 decoder ready, coded %dx%d (padded %ux%u), dst %dx%d."
-				, m_codedWidth, m_codedHeight
-				, paddedWidth, paddedHeight
+			bx::memCopy(&m_streamConfig, &_config, sizeof(StreamConfig) );
+			m_numDpbSlots  = _config.numDpbSlots;
+			m_picture      = _config.picture;
+			m_decodeFormat = decodeFormat;
+
+			BX_TRACE("VideoDecoderD3D11: %s %d-bit decoder ready, coded %dx%d, picture %dx%d, dst %dx%d."
+				, getVideoCodecName(m_codec)
+				, _config.bitDepth
+				, _config.codedWidth, _config.codedHeight
+				, m_picture.width, m_picture.height
 				, m_dstWidth, m_dstHeight
 				);
 
 			return true;
 		}
 
+		bool recreateDecoder()
+		{
+			D3D11_VIDEO_DECODER_DESC   desc   = {};
+			D3D11_VIDEO_DECODER_CONFIG config = {};
+			HRESULT hr = m_decoder->GetCreationParameters(&desc, &config);
+
+			if (SUCCEEDED(hr) )
+			{
+				DX_RELEASE(m_decoder, 0);
+				hr = m_videoDevice->CreateVideoDecoder(&desc, &config, &m_decoder);
+			}
+
+			if (FAILED(hr)
+			||  NULL == m_decoder)
+			{
+				BX_TRACE("VideoDecoderD3D11: CreateVideoDecoder failed (hr=0x%08x).", hr);
+				releaseDecoder();
+				bx::memSet(&m_streamConfig, 0, sizeof(m_streamConfig) );
+				return false;
+			}
+
+			return true;
+		}
+
 		void destroy()
 		{
-			for (uint32_t ii = 0; ii < m_numDpbSlots; ++ii)
-			{
-				DX_RELEASE(m_dpbViews[ii], 0);
-			}
-			DX_RELEASE(m_dpbArray, 0);
+			releaseDecoder();
 
 			for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
 			{
-				DX_RELEASE(m_reorderSrvCbCr[ii], 0);
-				DX_RELEASE(m_reorderSrvY[ii], 0);
-				DX_RELEASE(m_reorderTex[ii], 0);
+				releaseReorderPicture(m_reorderPool[ii]);
+				m_reorderPool[ii].slotIndex    = -1;
+				m_reorderPool[ii].displayOrder = -1;
+				m_reorderPool[ii].ptsUs        = 0;
 			}
 
-			DX_RELEASE(m_decoder, 0);
 			DX_RELEASE_I(m_videoContext);
 			DX_RELEASE_I(m_videoDevice);
 
 			m_currentSlot          = 0;
 			m_nextSlot             = 0;
-			m_numActiveRefs        = 0;
 			m_displayedSlot        = -1;
 			m_statusReportFeedback = 0;
-
-			for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
-			{
-				m_reorderPool[ii] =
-				{
-					.slotIndex    = -1,
-					.displayOrder = -1,
-					.ptsUs        = 0,
-				};
-			}
 		}
 
 		bool decode(const VideoDecoderFrame& _frame, TextureD3D11& _dst)
@@ -439,8 +532,7 @@ namespace bgfx { namespace d3d11
 				for (uint32_t ii = 0; ii < _frame.numAus; ++ii)
 				{
 					const uint32_t auSize = _frame.aus[ii].size;
-					const bool isIdr = peekAuIsIdr(bs, auSize);
-					m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, isIdr);
+					m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, peekAuIsKey(m_codec, bs, auSize) );
 					bs += auSize;
 				}
 			}
@@ -508,198 +600,394 @@ namespace bgfx { namespace d3d11
 
 			for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
 			{
-				m_reorderPool[ii] =
-				{
-					.slotIndex    = -1,
-					.displayOrder = -1,
-					.ptsUs        = 0,
-				};
+				m_reorderPool[ii].slotIndex    = -1;
+				m_reorderPool[ii].displayOrder = -1;
+				m_reorderPool[ii].ptsUs        = 0;
 			}
 
 			m_displayedSlot     = -1;
 			m_prevDisplayedSlot = -1;
-			m_numActiveRefs     = 0;
+			m_displayOrderNext  = 0;
 			m_nextSlot          = 0;
 			m_currentSlot       = 0;
-			m_prevPocLsb        = 0;
-			m_prevPocMsb        = 0;
 
-			bx::memSet(m_referenceUsage, 0, sizeof(m_referenceUsage) );
-			bx::memSet(m_dpbState,       0, sizeof(m_dpbState) );
+			resetH264Dpb(m_h264Dpb);
+			resetH265Dpb(m_h265Dpb);
 
+			resetAv1References(m_av1);
+			resetVp9References(m_vp9);
+
+			m_h264FirstPicture = true;
 		}
 
 		bool decodeOneAU(const uint8_t* _bitstream, uint32_t _bitstreamSize, int64_t _ptsUs)
 		{
-			h264::NALHeader nal = {};
-			h264::SliceHeader sh = {};
-			bool isIdr = false;
-
-			if (!parseSliceFromAccessUnit(m_spsArray, m_ppsArray, _bitstream, _bitstreamSize, nal, sh, isIdr, m_spsValid, m_ppsValid) )
+			if (VideoCodec::H265 == m_codec)
 			{
-				BX_TRACE("VideoDecoderD3D11: no slice NAL found in access unit.");
+				return decodeOneAuH265(_bitstream, _bitstreamSize, _ptsUs);
+			}
+
+			if (VideoCodec::AV1 == m_codec)
+			{
+				return decodeOneAuFrames(m_av1, m_av1Frame, _bitstream, _bitstreamSize, _ptsUs);
+			}
+
+			if (VideoCodec::VP9 == m_codec)
+			{
+				return decodeOneAuVp9(_bitstream, _bitstreamSize, _ptsUs);
+			}
+
+			return decodeOneAuH264(_bitstream, _bitstreamSize, _ptsUs);
+		}
+
+		bool decodeOneAuH264(const uint8_t* _bitstream, uint32_t _bitstreamSize, int64_t _ptsUs)
+		{
+			uint32_t offset  = 0;
+			bool     decoded = false;
+
+			while (parseH264Picture(m_h264Picture, m_spsArray, m_ppsArray, m_spsValid, m_ppsValid, _bitstream, _bitstreamSize, offset)
+			&&     decodePictureH264(_bitstream, _ptsUs) )
+			{
+				decoded = true;
+			}
+
+			return decoded;
+		}
+
+		bool decodePictureH264(const uint8_t* _bitstream, int64_t _ptsUs)
+		{
+			const H264Picture& pic = m_h264Picture;
+
+			const h264::PPS& pps = m_ppsArray[pic.sh.pic_parameter_set_id];
+			const h264::SPS& sps = m_spsArray[pps.seq_parameter_set_id];
+
+			StreamConfig config;
+			makeConfig(config, sps);
+
+			if (!isCurrentConfig(config)
+			&&  (!pic.isIdr || !isH264SpsDecodable(sps) || !configure(config) ) )
+			{
+				BX_TRACE("VideoDecoderD3D11: H.264 picture's SPS doesn't match the decoder's.");
 				return false;
 			}
 
-			const h264::PPS& pps = m_ppsArray[sh.pic_parameter_set_id];
-			const h264::SPS& sps = m_spsArray[pps.seq_parameter_set_id];
-
-			if (isIdr)
+			if (m_h264FirstPicture
+			&&  !pic.isIdr
+			&&  !recreateDecoder() )
 			{
-				m_numActiveRefs = 0;
-				m_nextSlot      = 0;
+				return false;
 			}
 
-			const int32_t poc = computePoc(m_prevPocMsb, m_prevPocLsb, sps, sh, nal, isIdr);
-			const int32_t displayOrder = poc / 2;
+			m_h264FirstPicture = false;
 
-			m_currentSlot = pickFreeDpbSlot(
-				  m_nextSlot
-				, m_numDpbSlots
-				, m_referenceUsage
-				, m_numActiveRefs
-				, [this](uint32_t _slot)
+			const auto isPinned = [this](uint32_t _slot)
+			{
+				for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
 				{
-					for (uint32_t ii = 0; ii < kVideoMaxReorderInFlight; ++ii)
+					if (-1 != m_reorderPool[ii].displayOrder
+					&&  m_reorderPool[ii].slotIndex == int32_t(_slot) )
 					{
-						if (-1 != m_reorderPool[ii].displayOrder
-						&&  m_reorderPool[ii].slotIndex == int32_t(_slot) )
-						{
-							return true;
-						}
+						return true;
+					}
+				}
+
+				return false;
+			};
+
+			if (!beginH264Picture(m_h264Dpb, sps, pic, m_nextSlot, m_numDpbSlots, isPinned) )
+			{
+				BX_TRACE("VideoDecoderD3D11: H.264 DPB has no free slot.");
+				return false;
+			}
+
+			m_currentSlot = m_h264Dpb.current.slot;
+
+			DxvaH264Picture& dxva = m_h264Dxva;
+			fillDxvaH264Picture(dxva, sps, pps, pic, m_h264Dpb, ++m_statusReportFeedback);
+
+			const DecoderBuffer buffers[] =
+			{
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS,          .data = &dxva.pp,       .size = sizeof(dxva.pp) },
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX, .data = &dxva.qm,       .size = sizeof(dxva.qm) },
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL,               .data = m_h264SliceCtl, .size = uint32_t(sizeof(DXVA_Slice_H264_Short)*pic.numSlices) },
+			};
+
+			const auto buildBitstream = [&](uint8_t* _dst)
+			{
+				buildDxvaBitstream(_dst, m_h264SliceCtl, pic, _bitstream);
+			};
+
+			if (!decodePicture(buffers, BX_COUNTOF(buffers), getDxvaBitstreamSize(pic), buildBitstream) )
+			{
+				return false;
+			}
+
+			if (!m_h264Dpb.secondField
+			||  -1 == m_reorderPool[m_h264ReorderSlot].displayOrder)
+			{
+				m_h264ReorderSlot = pickReorderSlot(m_reorderPool, kVideoMaxReorderInFlight, m_displayOrderNext, _ptsUs);
+				m_reorderPool[m_h264ReorderSlot].slotIndex = int32_t(m_currentSlot);
+			}
+
+			copyToReorder(m_h264ReorderSlot);
+
+			endH264Picture(m_h264Dpb, sps, pic, m_numDpbSlots);
+
+			return true;
+		}
+
+		bool decodeOneAuH265(const uint8_t* _bitstream, uint32_t _bitstreamSize, int64_t _ptsUs)
+		{
+			H265Picture& pic = m_h265Picture;
+
+			if (!parseH265Picture(pic, m_h265Dpb, m_h265, _bitstream, _bitstreamSize) )
+			{
+				return false;
+			}
+
+			const h265::PPS& pps = m_h265.pps[pic.sh.slice_pic_parameter_set_id];
+			const h265::SPS& sps = m_h265.sps[pps.pps_seq_parameter_set_id];
+
+			StreamConfig config;
+			makeConfig(config, sps);
+
+			if (!isCurrentConfig(config)
+			&&  (!pic.newSequence || !configure(config) ) )
+			{
+				BX_TRACE("VideoDecoderD3D11: H.265 picture's SPS doesn't match the decoder's.");
+				return false;
+			}
+
+			H265RefPicSet rps;
+			int32_t  poc;
+			uint32_t slot;
+
+			if (!beginH265Picture(m_h265Dpb, rps, poc, slot, sps, pic, m_nextSlot, m_numDpbSlots) )
+			{
+				return false;
+			}
+
+			m_currentSlot = slot;
+			m_nextSlot    = (slot + 1) % m_numDpbSlots;
+
+			DxvaHevcPicture& dxva = m_h265Dxva;
+			fillDxvaHevcPicture(dxva, sps, pps, pic, poc, m_currentSlot, m_h265Dpb, m_numDpbSlots, rps, ++m_statusReportFeedback);
+
+			DecoderBuffer buffers[3];
+			uint32_t numBuffers = 0;
+
+			buffers[numBuffers++] = { .type = D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS, .data = &dxva.pp, .size = sizeof(dxva.pp) };
+
+			if (dxva.hasQm)
+			{
+				buffers[numBuffers++] = { .type = D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX, .data = &dxva.qm, .size = sizeof(dxva.qm) };
+			}
+
+			buffers[numBuffers++] = { .type = D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL, .data = m_h265SliceCtl, .size = uint32_t(sizeof(DXVA_Slice_HEVC_Short)*pic.numSlices) };
+
+			const auto buildBitstream = [&](uint8_t* _dst)
+			{
+				buildDxvaBitstream(_dst, m_h265SliceCtl, pic, _bitstream);
+			};
+
+			if (!decodePicture(buffers, numBuffers, getDxvaBitstreamSize(pic), buildBitstream) )
+			{
+				return false;
+			}
+
+			if (0 != pic.sh.pic_output_flag)
+			{
+				const uint32_t poolIdx = pickReorderSlot(m_reorderPool, kVideoMaxReorderInFlight, m_displayOrderNext, _ptsUs);
+				m_reorderPool[poolIdx].slotIndex = int32_t(m_currentSlot);
+				copyToReorder(poolIdx);
+			}
+
+			endH265Picture(m_h265Dpb, m_currentSlot, poc);
+
+			return true;
+		}
+
+		template <typename StreamT, typename FrameT>
+		bool decodeOneAuFrames(StreamT& _stream, FrameT& _frame, const uint8_t* _bitstream, uint32_t _bitstreamSize, int64_t _ptsUs)
+		{
+			int32_t poolIdx = -1;
+
+			decodeAccessUnit(_stream, _frame, _bitstream, _bitstreamSize, m_currentSlot
+				, [&](const FrameT& _decodeFrame)
+				{
+					return false
+						|| 0 != _decodeFrame.fh.show_existing_frame
+						|| decodeFrame(_decodeFrame, _bitstream)
+						;
+				}
+				, [&](const VideoPictureRect& _picture)
+				{
+					if (0 > poolIdx)
+					{
+						poolIdx = int32_t(pickReorderSlot(m_reorderPool, kVideoMaxReorderInFlight, m_displayOrderNext, _ptsUs) );
 					}
 
-					return false;
+					m_picture = _picture;
+					m_reorderPool[poolIdx].slotIndex = int32_t(m_currentSlot);
+					copyToReorder(uint32_t(poolIdx) );
 				});
 
-			BX_ASSERT(m_currentSlot < m_numDpbSlots
-				, "DPB exhausted: m_numDpbSlots=%u m_numActiveRefs=%u. Cap maxRefs to m_numDpbSlots-1."
-				, m_numDpbSlots
-				, m_numActiveRefs
-				);
+			return 0 <= poolIdx;
+		}
 
-			m_nextSlot = (m_currentSlot + 1) % m_numDpbSlots;
-			m_dpbState[m_currentSlot].poc      = poc;
-			m_dpbState[m_currentSlot].frameNum = sh.frame_num;
+		bool decodeFrame(const Av1Frame& _frame, const uint8_t* _bitstream)
+		{
+			const av1::FrameHeader& fh = _frame.fh;
 
-			const uint32_t poolIdx = pickReorderSlotOrEvictOldest(m_reorderPool, kVideoMaxReorderInFlight);
-			m_reorderPool[poolIdx] =
+			StreamConfig config;
+			makeConfig(config, m_av1.seq);
+
+			const bool newSequence = av1::FRAME_TYPE_KEY == fh.frame_type && 0 != fh.show_frame;
+
+			if (!isCurrentConfig(config)
+			&&  (!newSequence || !isAv1SequenceDecodable(m_av1.seq) || !configure(config) ) )
 			{
-				.slotIndex    = int32_t(m_currentSlot),
-				.displayOrder = displayOrder,
-				.ptsUs        = _ptsUs,
+				BX_TRACE("VideoDecoderD3D11: AV1 frame's sequence header doesn't match the decoder's.");
+				return false;
+			}
+
+			const uint32_t slot = pickFreeDpbSlot(m_av1, m_nextSlot, m_numDpbSlots);
+
+			if (UINT32_MAX == slot)
+			{
+				BX_TRACE("VideoDecoderD3D11: AV1 DPB has no free slot.");
+				return false;
+			}
+
+			m_currentSlot = slot;
+			m_nextSlot    = (slot + 1) % m_numDpbSlots;
+
+			DxvaAv1Picture& dxva = m_av1Dxva;
+			fillDxvaAv1Picture(dxva, m_av1, _frame, m_currentSlot);
+
+			const DecoderBuffer buffers[] =
+			{
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS, .data = &dxva.pp,   .size = sizeof(dxva.pp)                                 },
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL,      .data = dxva.tiles, .size = uint32_t(sizeof(DXVA_Tile_AV1)*_frame.numTiles) },
 			};
 
-			DXVA_PicParams_H264 picParams = {};
-			DXVA_Qmatrix_H264   qmatrix   = {};
-
-			picParams.wFrameWidthInMbsMinus1         = uint16_t(sps.pic_width_in_mbs_minus1);
-			picParams.wFrameHeightInMbsMinus1        = uint16_t( (sps.pic_height_in_map_units_minus1 + 1) * (0 != sps.frame_mbs_only_flag ? 1 : 2) - 1);
-			picParams.IntraPicFlag                   = isIdr ? 1 : 0;
-			picParams.MbaffFrameFlag                 = 0 != sps.mb_adaptive_frame_field_flag ? 1 : 0;
-			picParams.field_pic_flag                 = 0;
-			picParams.chroma_format_idc              = 1;
-			picParams.bit_depth_chroma_minus8        = uint8_t(sps.bit_depth_chroma_minus8);
-			picParams.bit_depth_luma_minus8          = uint8_t(sps.bit_depth_luma_minus8);
-			picParams.residual_colour_transform_flag = uint8_t(sps.separate_colour_plane_flag);
-			picParams.CurrPic.AssociatedFlag         = 0;
-			picParams.CurrPic.Index7Bits             = uint8_t(m_currentSlot);
-			picParams.CurrFieldOrderCnt[0]           = poc;
-			picParams.CurrFieldOrderCnt[1]           = poc;
-
-			for (uint32_t ii = 0; ii < 16; ++ii)
+			const auto buildBitstream = [&](uint8_t* _dst)
 			{
-				picParams.RefFrameList[ii].bPicEntry = 0xFF;
-				picParams.FieldOrderCntList[ii][0]   = 0;
-				picParams.FieldOrderCntList[ii][1]   = 0;
-				picParams.FrameNumList[ii]           = 0;
-			}
-
-			picParams.UsedForReferenceFlags = 0;
-
-			for (uint32_t ii = 0; ii < m_numActiveRefs && ii < 16; ++ii)
-			{
-				const uint32_t refSlot = m_referenceUsage[ii];
-				picParams.RefFrameList[ii].AssociatedFlag = 0;
-				picParams.RefFrameList[ii].Index7Bits     = uint8_t(refSlot);
-				picParams.FieldOrderCntList[ii][0]        = m_dpbState[refSlot].poc;
-				picParams.FieldOrderCntList[ii][1]        = m_dpbState[refSlot].poc;
-				picParams.FrameNumList[ii]                = uint16_t(m_dpbState[refSlot].frameNum);
-				picParams.UsedForReferenceFlags          |= 1u << (ii * 2 + 0);
-				picParams.UsedForReferenceFlags          |= 1u << (ii * 2 + 1);
-			}
-
-			picParams.weighted_pred_flag                     = uint8_t(pps.weighted_pred_flag);
-			picParams.weighted_bipred_idc                    = uint8_t(pps.weighted_bipred_idc);
-			picParams.sp_for_switch_flag                     = 0;
-			picParams.transform_8x8_mode_flag                = uint8_t(pps.transform_8x8_mode_flag);
-			picParams.constrained_intra_pred_flag            = uint8_t(pps.constrained_intra_pred_flag);
-			picParams.num_ref_frames                         = uint8_t(sps.num_ref_frames);
-			picParams.MbsConsecutiveFlag                     = 1;
-			picParams.frame_mbs_only_flag                    = uint8_t(sps.frame_mbs_only_flag);
-			picParams.MinLumaBipredSize8x8Flag               = sps.level_idc >= 31 ? 1 : 0;
-			picParams.RefPicFlag                             = (0 != nal.idc) ? 1 : 0;
-			picParams.frame_num                              = uint16_t(sh.frame_num);
-			picParams.pic_init_qp_minus26                    = int8_t(pps.pic_init_qp_minus26);
-			picParams.pic_init_qs_minus26                    = int8_t(pps.pic_init_qs_minus26);
-			picParams.chroma_qp_index_offset                 = int8_t(pps.chroma_qp_index_offset);
-			picParams.second_chroma_qp_index_offset          = int8_t(pps.second_chroma_qp_index_offset);
-			picParams.log2_max_frame_num_minus4              = uint8_t(sps.log2_max_frame_num_minus4);
-			picParams.pic_order_cnt_type                     = uint8_t(sps.pic_order_cnt_type);
-			picParams.log2_max_pic_order_cnt_lsb_minus4      = uint8_t(sps.log2_max_pic_order_cnt_lsb_minus4);
-			picParams.delta_pic_order_always_zero_flag       = uint8_t(sps.delta_pic_order_always_zero_flag);
-			picParams.direct_8x8_inference_flag              = uint8_t(sps.direct_8x8_inference_flag);
-			picParams.entropy_coding_mode_flag               = uint8_t(pps.entropy_coding_mode_flag);
-			picParams.pic_order_present_flag                 = uint8_t(pps.pic_order_present_flag);
-			picParams.num_slice_groups_minus1                = uint8_t(pps.num_slice_groups_minus1);
-			picParams.slice_group_map_type                   = uint8_t(pps.slice_group_map_type);
-			picParams.deblocking_filter_control_present_flag = uint8_t(pps.deblocking_filter_control_present_flag);
-			picParams.redundant_pic_cnt_present_flag         = uint8_t(pps.redundant_pic_cnt_present_flag);
-			picParams.slice_group_change_rate_minus1         = uint16_t(pps.slice_group_change_rate_minus1);
-			picParams.Reserved16Bits                         = 3;
-			picParams.StatusReportFeedbackNumber             = ++m_statusReportFeedback;
-			picParams.ContinuationFlag                       = 1;
-			picParams.num_ref_idx_l0_active_minus1           = uint8_t(pps.num_ref_idx_l0_active_minus1);
-			picParams.num_ref_idx_l1_active_minus1           = uint8_t(pps.num_ref_idx_l1_active_minus1);
-
-			if (sps.seq_scaling_matrix_present_flag
-			||  pps.pic_scaling_matrix_present_flag)
-			{
-				uint8_t lists4x4[6][16];
-				uint8_t lists8x8[2][64];
-
-				buildEffectiveScalingLists(sps, pps, lists4x4, lists8x8);
-
-				for (int i = 0; i < 6; ++i)
-				{
-					for (int j = 0; j < 16; ++j)
-					{
-						qmatrix.bScalingLists4x4[i][j] = lists4x4[i][j];
-					}
-				}
-
-				for (int i = 0; i < 64; ++i)
-				{
-					qmatrix.bScalingLists8x8[0][i] = lists8x8[0][i];
-					qmatrix.bScalingLists8x8[1][i] = lists8x8[1][i];
-				}
-			}
-			else
-			{
-				bx::memSet(&qmatrix, 16, sizeof(qmatrix) );
-			}
-
-			const uint32_t sliceOffsetInAu    = findFirstSliceNalOffset(_bitstream, _bitstreamSize);
-			const uint8_t* sliceBitstream     = _bitstream + sliceOffsetInAu;
-			const uint32_t sliceBitstreamSize = _bitstreamSize - sliceOffsetInAu;
-
-			DXVA_Slice_H264_Short sliceCtl
-			{
-				.BSNALunitDataLocation = 0,
-				.SliceBytesInBuffer    = sliceBitstreamSize,
-				.wBadSliceChopping     = 0,
+				buildDxvaAv1Bitstream(_dst, dxva.tiles, _frame, _bitstream);
 			};
 
+			return decodePicture(buffers, BX_COUNTOF(buffers), getDxvaAv1BitstreamSize(_frame), buildBitstream);
+		}
+
+		bool decodeOneAuVp9(const uint8_t* _bitstream, uint32_t _bitstreamSize, int64_t _ptsUs)
+		{
+			Vp9Sequence seq;
+
+			if (peekVp9Sequence(_bitstream, _bitstreamSize, seq) )
+			{
+				StreamConfig config;
+				makeConfig(config, seq);
+
+				if (!isCurrentConfig(config)
+				&&  (!isVp9SequenceDecodable(seq) || !configure(config) ) )
+				{
+					BX_TRACE("VideoDecoderD3D11: VP9 key frame isn't decodable.");
+					bx::memSet(&m_vp9Sequence, 0, sizeof(m_vp9Sequence) );
+					return false;
+				}
+
+				m_vp9Sequence = seq;
+			}
+
+			Vp9Frame frame;
+			return decodeOneAuFrames(m_vp9, frame, _bitstream, _bitstreamSize, _ptsUs);
+		}
+
+		bool decodeFrame(const Vp9Frame& _frame, const uint8_t* _bitstream)
+		{
+			if (!isVp9FrameDecodable(_frame.fh, m_vp9Sequence) )
+			{
+				BX_TRACE("VideoDecoderD3D11: VP9 frame doesn't match the key frame the decoder was configured with.");
+				return false;
+			}
+
+			const uint32_t slot = pickFreeDpbSlot(m_vp9, m_nextSlot, m_numDpbSlots);
+
+			if (UINT32_MAX == slot)
+			{
+				BX_TRACE("VideoDecoderD3D11: VP9 DPB has no free slot.");
+				return false;
+			}
+
+			m_currentSlot = slot;
+			m_nextSlot    = (slot + 1) % m_numDpbSlots;
+
+			DxvaVp9Picture dxva;
+			fillDxvaVp9Picture(dxva, m_vp9, _frame, m_currentSlot, ++m_statusReportFeedback);
+
+			const DecoderBuffer buffers[] =
+			{
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS, .data = &dxva.pp,       .size = sizeof(dxva.pp)       },
+				{ .type = D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL,      .data = &dxva.sliceCtl, .size = sizeof(dxva.sliceCtl) },
+			};
+
+			const auto buildBitstream = [&](uint8_t* _dst)
+			{
+				buildDxvaVp9Bitstream(_dst, _frame, _bitstream);
+			};
+
+			return decodePicture(buffers, BX_COUNTOF(buffers), getDxvaVp9BitstreamSize(_frame), buildBitstream);
+		}
+
+		template <typename WriteFn>
+		bool writeDecoderBuffer(D3D11_VIDEO_DECODER_BUFFER_DESC& _desc, D3D11_VIDEO_DECODER_BUFFER_TYPE _type, uint32_t _size, const WriteFn& _write)
+		{
+			uint32_t bufSize = 0;
+			void*    bufPtr  = NULL;
+
+			HRESULT hr = m_videoContext->GetDecoderBuffer(m_decoder, _type, &bufSize, &bufPtr);
+
+			if (FAILED(hr)
+			||  NULL == bufPtr)
+			{
+				BX_TRACE("VideoDecoderD3D11: GetDecoderBuffer(%d) failed (hr=0x%08x).", _type, hr);
+				return false;
+			}
+
+			if (bufSize < _size)
+			{
+				BX_TRACE("VideoDecoderD3D11: decoder buffer %d holds %u bytes, need %u.", _type, bufSize, _size);
+				m_videoContext->ReleaseDecoderBuffer(m_decoder, _type);
+				return false;
+			}
+
+			_write( (uint8_t*)bufPtr);
+			m_videoContext->ReleaseDecoderBuffer(m_decoder, _type);
+
+			_desc =
+			{
+				.BufferType         = _type,
+				.BufferIndex        = 0,
+				.DataOffset         = 0,
+				.DataSize           = _size,
+				.FirstMBaddress     = 0,
+				.NumMBsInBuffer     = 0,
+				.Width              = 0,
+				.Height             = 0,
+				.Stride             = 0,
+				.ReservedBits       = 0,
+				.pIV                = NULL,
+				.IVSize             = 0,
+				.PartialEncryption  = FALSE,
+				.EncryptedBlockInfo = {},
+			};
+
+			return true;
+		}
+
+		template <typename BuildFn>
+		bool decodePicture(const DecoderBuffer* _buffers, uint32_t _numBuffers, uint32_t _bitstreamSize, const BuildFn& _buildBitstream)
+		{
 			HRESULT hr = m_videoContext->DecoderBeginFrame(m_decoder, m_dpbViews[m_currentSlot], 0, NULL);
 
 			if (FAILED(hr) )
@@ -708,135 +996,28 @@ namespace bgfx { namespace d3d11
 				return false;
 			}
 
-			uint32_t  bufSize = 0;
-			void* bufPtr  = NULL;
+			D3D11_VIDEO_DECODER_BUFFER_DESC desc[4];
+			BX_ASSERT(_numBuffers < BX_COUNTOF(desc), "Too many decoder buffers.");
 
-			hr = m_videoContext->GetDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, &bufSize, &bufPtr);
+			bool ok = writeDecoderBuffer(desc[_numBuffers], D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, _bitstreamSize, _buildBitstream);
 
-			if (FAILED(hr)
-			||  NULL == bufPtr
-			||  bufSize < sliceBitstreamSize)
+			for (uint32_t ii = 0; ok && ii < _numBuffers; ++ii)
 			{
-				BX_TRACE("VideoDecoderD3D11: GetDecoderBuffer(BITSTREAM) failed (hr=0x%08x, sz=%u, need=%u).", hr, bufSize, sliceBitstreamSize);
+				const DecoderBuffer& buffer = _buffers[ii];
+
+				ok = writeDecoderBuffer(desc[ii], buffer.type, buffer.size, [&](uint8_t* _dst)
+				{
+					bx::memCopy(_dst, buffer.data, buffer.size);
+				});
+			}
+
+			if (!ok)
+			{
 				m_videoContext->DecoderEndFrame(m_decoder);
 				return false;
 			}
 
-			bx::memCopy(bufPtr, sliceBitstream, sliceBitstreamSize);
-			m_videoContext->ReleaseDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_BITSTREAM);
-
-			hr = m_videoContext->GetDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS, &bufSize, &bufPtr);
-
-			if (FAILED(hr)
-			||  NULL == bufPtr
-			||  bufSize < sizeof(picParams) )
-			{
-				BX_TRACE("VideoDecoderD3D11: GetDecoderBuffer(PICTURE_PARAMETERS) failed (hr=0x%08x).", hr);
-				m_videoContext->DecoderEndFrame(m_decoder);
-				return false;
-			}
-
-			bx::memCopy(bufPtr, &picParams, sizeof(picParams) );
-			m_videoContext->ReleaseDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS);
-
-			hr = m_videoContext->GetDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX, &bufSize, &bufPtr);
-
-			if (FAILED(hr)
-			||  NULL == bufPtr
-			||  bufSize < sizeof(qmatrix) )
-			{
-				BX_TRACE("VideoDecoderD3D11: GetDecoderBuffer(IQM) failed (hr=0x%08x).", hr);
-				m_videoContext->DecoderEndFrame(m_decoder);
-				return false;
-			}
-
-			bx::memCopy(bufPtr, &qmatrix, sizeof(qmatrix) );
-			m_videoContext->ReleaseDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX);
-
-			hr = m_videoContext->GetDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL, &bufSize, &bufPtr);
-
-			if (FAILED(hr)
-			||  NULL == bufPtr
-			||  bufSize < sizeof(sliceCtl) )
-			{
-				BX_TRACE("VideoDecoderD3D11: GetDecoderBuffer(SLICE_CONTROL) failed (hr=0x%08x).", hr);
-				m_videoContext->DecoderEndFrame(m_decoder);
-				return false;
-			}
-
-			bx::memCopy(bufPtr, &sliceCtl, sizeof(sliceCtl) );
-
-			m_videoContext->ReleaseDecoderBuffer(m_decoder, D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL);
-
-			D3D11_VIDEO_DECODER_BUFFER_DESC bd[4]
-			{
-				{
-					.BufferType         = D3D11_VIDEO_DECODER_BUFFER_BITSTREAM,
-					.BufferIndex        = 0,
-					.DataOffset         = 0,
-					.DataSize           = sliceBitstreamSize,
-					.FirstMBaddress     = 0,
-					.NumMBsInBuffer     = 0,
-					.Width              = 0,
-					.Height             = 0,
-					.Stride             = 0,
-					.ReservedBits       = 0,
-					.pIV                = NULL,
-					.IVSize             = 0,
-					.PartialEncryption  = FALSE,
-					.EncryptedBlockInfo = {},
-				},
-				{
-					.BufferType         = D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS,
-					.BufferIndex        = 0,
-					.DataOffset         = 0,
-					.DataSize           = sizeof(picParams),
-					.FirstMBaddress     = 0,
-					.NumMBsInBuffer     = 0,
-					.Width              = 0,
-					.Height             = 0,
-					.Stride             = 0,
-					.ReservedBits       = 0,
-					.pIV                = NULL,
-					.IVSize             = 0,
-					.PartialEncryption  = FALSE,
-					.EncryptedBlockInfo = {},
-				},
-				{
-					.BufferType         = D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX,
-					.BufferIndex        = 0,
-					.DataOffset         = 0,
-					.DataSize           = sizeof(qmatrix),
-					.FirstMBaddress     = 0,
-					.NumMBsInBuffer     = 0,
-					.Width              = 0,
-					.Height             = 0,
-					.Stride             = 0,
-					.ReservedBits       = 0,
-					.pIV                = NULL,
-					.IVSize             = 0,
-					.PartialEncryption  = FALSE,
-					.EncryptedBlockInfo = {},
-				},
-				{
-					.BufferType         = D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL,
-					.BufferIndex        = 0,
-					.DataOffset         = 0,
-					.DataSize           = sizeof(sliceCtl),
-					.FirstMBaddress     = 0,
-					.NumMBsInBuffer     = 0,
-					.Width              = 0,
-					.Height             = 0,
-					.Stride             = 0,
-					.ReservedBits       = 0,
-					.pIV                = NULL,
-					.IVSize             = 0,
-					.PartialEncryption  = FALSE,
-					.EncryptedBlockInfo = {},
-				},
-			};
-
-			hr = m_videoContext->SubmitDecoderBuffers(m_decoder, BX_COUNTOF(bd), bd);
+			hr = m_videoContext->SubmitDecoderBuffers(m_decoder, _numBuffers + 1, desc);
 
 			if (FAILED(hr) )
 			{
@@ -853,86 +1034,123 @@ namespace bgfx { namespace d3d11
 				return false;
 			}
 
+			return true;
+		}
+
+		bool acquireReorderPicture(ReorderedPicture& _picture)
+		{
+			bx::memCopy(_picture.yuvToRgb, m_streamConfig.yuvToRgb, sizeof(_picture.yuvToRgb) );
+
+			if (NULL != _picture.texture
+			&&  _picture.width  == m_picture.width
+			&&  _picture.height == m_picture.height
+			&&  _picture.format == m_decodeFormat)
 			{
-				const uint32_t srcX = m_picture.x;
-				const uint32_t srcY = m_picture.y;
-				const uint32_t srcW = m_picture.width;
-				const uint32_t srcH = m_picture.height;
-
-				ID3D11DeviceContext* deviceCtx = s_videoD3D11.deviceCtx;
-
-				const D3D11_BOX boxY =
-				{
-					.left   = srcX,
-					.top    = srcY,
-					.front  = 0,
-					.right  = srcX + srcW,
-					.bottom = srcY + srcH,
-					.back   = 1,
-				};
-				deviceCtx->CopySubresourceRegion(
-					  m_reorderTex[poolIdx], 0
-					, 0, 0, 0
-					, m_dpbArray, m_currentSlot
-					, &boxY
-					);
-
-				const D3D11_BOX boxUV =
-				{
-					.left   = srcX / 2,
-					.top    = srcY / 2,
-					.front  = 0,
-					.right  = (srcX + srcW) / 2,
-					.bottom = (srcY + srcH) / 2,
-					.back   = 1,
-				};
-				deviceCtx->CopySubresourceRegion(
-					  m_reorderTex[poolIdx], 1
-					, 0, 0, 0
-					, m_dpbArray, m_numDpbSlots + m_currentSlot
-					, &boxUV
-					);
+				return true;
 			}
 
-			if (0 != nal.idc)
+			releaseReorderPicture(_picture);
+
+			_picture.width  = m_picture.width;
+			_picture.height = m_picture.height;
+			_picture.format = m_decodeFormat;
+
+			const bool p010 = DXGI_FORMAT_P010 == m_decodeFormat;
+
+			D3D11_TEXTURE2D_DESC desc
 			{
-				if (0 != sh.drpm.adaptive_ref_pic_marking_mode_flag
-				&&  m_numActiveRefs > 0)
-				{
-					uint16_t refFrameNums[16];
-					const uint32_t n = bx::min<uint32_t>(m_numActiveRefs, 16);
+				.Width          = m_picture.width,
+				.Height         = m_picture.height,
+				.MipLevels      = 1,
+				.ArraySize      = 1,
+				.Format         = m_decodeFormat,
+				.SampleDesc     = { .Count = 1, .Quality = 0 },
+				.Usage          = D3D11_USAGE_DEFAULT,
+				.BindFlags      = D3D11_BIND_SHADER_RESOURCE,
+				.CPUAccessFlags = 0,
+				.MiscFlags      = 0,
+			};
 
-					for (uint32_t ii = 0; ii < n; ++ii)
-					{
-						refFrameNums[ii] = uint16_t(m_dpbState[m_referenceUsage[ii]].frameNum);
-					}
+			HRESULT hr = s_videoD3D11.device->CreateTexture2D(&desc, NULL, &_picture.texture);
 
-					const int32_t maxFrameNum = 1 << (sps.log2_max_frame_num_minus4 + 4);
+			if (FAILED(hr)
+			||  NULL == _picture.texture)
+			{
+				BX_TRACE("VideoDecoderD3D11: reorder texture create failed (hr=0x%08x).", hr);
+				return false;
+			}
 
-					m_numActiveRefs = applyMmcoUnmarkShortTerm(
-						  m_referenceUsage
-						, refFrameNums
-						, n
-						, sh.frame_num
-						, maxFrameNum
-						, sh
-						);
-				}
+			ID3D11Device3* device3 = NULL;
+			hr = s_videoD3D11.device->QueryInterface(IID_ID3D11Device3, (void**)&device3);
 
-				const uint32_t maxRefs = bx::min<uint32_t>(
-					  bx::min<uint32_t>(uint32_t(sps.num_ref_frames), 16)
-					, m_numDpbSlots - 1
-					);
+			if (FAILED(hr)
+			||  NULL == device3)
+			{
+				BX_TRACE("VideoDecoderD3D11: ID3D11Device3 not available, planar SRVs require it (hr=0x%08x).", hr);
+				releaseReorderPicture(_picture);
+				return false;
+			}
 
-				m_numActiveRefs = appendShortTermRef(
-					  m_referenceUsage
-					, m_numActiveRefs
-					, m_currentSlot
-					, maxRefs
-					);
+			const D3D11_SHADER_RESOURCE_VIEW_DESC1 srvDescY
+			{
+				.Format        = p010 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM,
+				.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
+				.Texture2D     = { .MostDetailedMip = 0, .MipLevels = 1, .PlaneSlice = 0 },
+			};
+
+			const D3D11_SHADER_RESOURCE_VIEW_DESC1 srvDescCbCr
+			{
+				.Format        = p010 ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM,
+				.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
+				.Texture2D     = { .MostDetailedMip = 0, .MipLevels = 1, .PlaneSlice = 1 },
+			};
+
+			ID3D11ShaderResourceView1* srvY    = NULL;
+			ID3D11ShaderResourceView1* srvCbCr = NULL;
+
+			hr = device3->CreateShaderResourceView1(_picture.texture, &srvDescY, &srvY);
+
+			if (SUCCEEDED(hr) )
+			{
+				hr = device3->CreateShaderResourceView1(_picture.texture, &srvDescCbCr, &srvCbCr);
+			}
+
+			DX_RELEASE_I(device3);
+
+			_picture.srvY    = srvY;
+			_picture.srvCbCr = srvCbCr;
+
+			if (FAILED(hr) )
+			{
+				BX_TRACE("VideoDecoderD3D11: reorder SRV create failed (hr=0x%08x).", hr);
+				releaseReorderPicture(_picture);
+				return false;
 			}
 
 			return true;
+		}
+
+		void copyToReorder(uint32_t _poolIdx)
+		{
+			ReorderedPicture& picture = m_reorderPool[_poolIdx];
+
+			if (!acquireReorderPicture(picture) )
+			{
+				picture.displayOrder = -1;
+				return;
+			}
+
+			const uint32_t x0 = m_picture.x;
+			const uint32_t y0 = m_picture.y;
+			const uint32_t x1 = m_picture.x + m_picture.width;
+			const uint32_t y1 = m_picture.y + m_picture.height;
+
+			const D3D11_BOX lumaBox   = { .left = x0,     .top = y0,     .front = 0, .right = x1,     .bottom = y1,     .back = 1 };
+			const D3D11_BOX chromaBox = { .left = x0 / 2, .top = y0 / 2, .front = 0, .right = x1 / 2, .bottom = y1 / 2, .back = 1 };
+
+			ID3D11DeviceContext* deviceCtx = s_videoD3D11.deviceCtx;
+			deviceCtx->CopySubresourceRegion(picture.texture, 0, 0, 0, 0, m_dpbArray, m_currentSlot,                 &lumaBox);
+			deviceCtx->CopySubresourceRegion(picture.texture, 1, 0, 0, 0, m_dpbArray, m_numDpbSlots + m_currentSlot, &chromaBox);
 		}
 
 		void pickDisplaySlotForTime(int64_t _presentationTimeUs, TextureD3D11& _dst)
@@ -946,22 +1164,21 @@ namespace bgfx { namespace d3d11
 				, m_auQueue.empty()
 				, [this, &_dst](uint32_t _slot)
 				{
-					  dispatchYuvToRgb(_slot, _dst);
+					  dispatchYuvToRgb(m_reorderPool[_slot], _dst);
 				});
 		}
 
-
-		void dispatchYuvToRgb(uint32_t _poolIdx, TextureD3D11& _dst)
+		void dispatchYuvToRgb(ReorderedPicture& _picture, TextureD3D11& _dst)
 		{
 			BX_ASSERT(NULL != g_videoDecode, "Video decode program not initialized.");
-			BX_ASSERT(_poolIdx < kVideoMaxReorderInFlight, "Reorder pool index out of range.");
 
-			ID3D11DeviceContext*  deviceCtx = s_videoD3D11.deviceCtx;
-			const ProgramD3D11&   program   = videoGetProgram(m_renderer, g_videoDecode->getProgram(TextureFormat::Enum(_dst.m_textureFormat) ) );
+			ID3D11DeviceContext* deviceCtx = s_videoD3D11.deviceCtx;
+			const ProgramD3D11&  program   = videoGetProgram(m_renderer, g_videoDecode->getProgram(TextureFormat::Enum(_dst.m_textureFormat) ) );
 
 			if (NULL == program.m_vsh
 			||  NULL == program.m_vsh->m_computeShader
-			||  NULL == _dst.m_uav)
+			||  NULL == _dst.m_uav
+			||  NULL == _picture.srvY)
 			{
 				return;
 			}
@@ -974,7 +1191,7 @@ namespace bgfx { namespace d3d11
 			deviceCtx->VSSetShaderResources(0, 1, &nullSrv);
 			deviceCtx->PSSetShaderResources(0, 1, &nullSrv);
 
-			ID3D11ShaderResourceView* srvs[3] = { NULL, m_reorderSrvY[_poolIdx], m_reorderSrvCbCr[_poolIdx] };
+			ID3D11ShaderResourceView* srvs[3] = { NULL, _picture.srvY, _picture.srvCbCr };
 			deviceCtx->CSSetShaderResources(0, 3, srvs);
 
 			ID3D11SamplerState* sampler = videoGetSamplerState(
@@ -993,7 +1210,7 @@ namespace bgfx { namespace d3d11
 
 			if (NULL != cb)
 			{
-				deviceCtx->UpdateSubresource(cb, 0, NULL, m_yuvToRgb, 0, 0);
+				deviceCtx->UpdateSubresource(cb, 0, NULL, _picture.yuvToRgb, 0, 0);
 				deviceCtx->CSSetConstantBuffers(0, 1, &cb);
 			}
 
@@ -1027,31 +1244,21 @@ namespace bgfx { namespace d3d11
 		ID3D11Texture2D*              m_dpbArray;
 		ID3D11VideoDecoderOutputView* m_dpbViews[kNumDpbSlots];
 
-		ID3D11Texture2D*          m_reorderTex[kVideoMaxReorderInFlight];
-		ID3D11ShaderResourceView* m_reorderSrvY[kVideoMaxReorderInFlight];
-		ID3D11ShaderResourceView* m_reorderSrvCbCr[kVideoMaxReorderInFlight];
-
-		DpbState m_dpbState[kNumDpbSlots];
-		uint8_t  m_referenceUsage[kNumDpbSlots];
-
-		uint32_t m_codedWidth;
-		uint32_t m_codedHeight;
 		uint32_t m_dstWidth;
 		uint32_t m_dstHeight;
 		uint32_t m_numDpbSlots;
 		uint32_t m_nextSlot;
 		uint32_t m_currentSlot;
-		uint32_t m_numActiveRefs;
 
-		int32_t  m_prevPocLsb;
-		int32_t  m_prevPocMsb;
+		int32_t  m_displayOrderNext;
 
 		ReorderedPicture m_reorderPool[kVideoMaxReorderInFlight];
-		int32_t  m_displayedSlot;
-		int32_t  m_prevDisplayedSlot;
+		int32_t          m_displayedSlot;
+		int32_t          m_prevDisplayedSlot;
 
-		float            m_yuvToRgb[12];
 		VideoPictureRect m_picture;
+		StreamConfig     m_streamConfig;
+		DXGI_FORMAT      m_decodeFormat;
 
 		uint32_t m_statusReportFeedback;
 
@@ -1060,11 +1267,33 @@ namespace bgfx { namespace d3d11
 		uint32_t m_initFlags;
 		uint32_t m_cachedAuBytes;
 
-		h264::SPS m_spsActive;
+		VideoCodec::Enum m_codec;
+
 		h264::SPS m_spsArray[kVideoMaxH264SpsCount];
 		h264::PPS m_ppsArray[kVideoMaxH264PpsCount];
 		bool      m_spsValid[kVideoMaxH264SpsCount];
 		bool      m_ppsValid[kVideoMaxH264PpsCount];
+
+		H264Picture           m_h264Picture;
+		H264Dpb               m_h264Dpb;
+		DXVA_Slice_H264_Short m_h264SliceCtl[kVideoMaxH264SlicesPerPicture];
+		DxvaH264Picture       m_h264Dxva;
+		uint32_t              m_h264ReorderSlot;
+		bool                  m_h264FirstPicture;
+
+
+		H265ParameterSets     m_h265;
+		H265Picture           m_h265Picture;
+		H265Dpb               m_h265Dpb;
+		DXVA_Slice_HEVC_Short m_h265SliceCtl[kVideoMaxH265SlicesPerPicture];
+		DxvaHevcPicture       m_h265Dxva;
+
+		Av1Stream           m_av1;
+		Av1Frame            m_av1Frame;
+		DxvaAv1Picture      m_av1Dxva;
+
+		Vp9Stream           m_vp9;
+		Vp9Sequence         m_vp9Sequence;
 	};
 
 	VideoDecoderD3D11* videoDecoderCreate(const VideoDecoderInit& _init, RendererContextD3D11* _renderer, uint16_t _width, uint16_t _height)
@@ -1128,13 +1357,28 @@ namespace bgfx { namespace d3d11
 			// AV1
 			{ &DXVA_ModeAV1_VLD_Profile0,       VideoCodec::AV1,  BGFX_CAPS_VIDEO_CODEC_BIT_8
 			                                                    | BGFX_CAPS_VIDEO_CODEC_BIT_10 | BGFX_CAPS_VIDEO_CODEC_CHROMA_420 },
-			{ &DXVA_ModeAV1_VLD_Profile1,       VideoCodec::AV1,  BGFX_CAPS_VIDEO_CODEC_BIT_8
-			                                                    | BGFX_CAPS_VIDEO_CODEC_BIT_10 | BGFX_CAPS_VIDEO_CODEC_CHROMA_444 },
-			{ &DXVA_ModeAV1_VLD_Profile2,       VideoCodec::AV1,  BGFX_CAPS_VIDEO_CODEC_BIT_10 | BGFX_CAPS_VIDEO_CODEC_CHROMA_420
-			                                                                                   | BGFX_CAPS_VIDEO_CODEC_CHROMA_422 },
-			{ &DXVA_ModeAV1_VLD_12bit_Profile2, VideoCodec::AV1,  BGFX_CAPS_VIDEO_CODEC_BIT_12 | BGFX_CAPS_VIDEO_CODEC_CHROMA_420
-			                                                                                   | BGFX_CAPS_VIDEO_CODEC_CHROMA_422 },
+
+			// VP9
+			{ &DXVA_ModeVP9_VLD_Profile0,       VideoCodec::VP9,  BGFX_CAPS_VIDEO_CODEC_BIT_8  | BGFX_CAPS_VIDEO_CODEC_CHROMA_420 },
+			{ &DXVA_ModeVP9_VLD_10bit_Profile2, VideoCodec::VP9,  BGFX_CAPS_VIDEO_CODEC_BIT_10 | BGFX_CAPS_VIDEO_CODEC_CHROMA_420 },
 		};
+
+		struct DepthEntry
+		{
+			uint32_t    caps;
+			DXGI_FORMAT format;
+		};
+
+		static constexpr DepthEntry s_depths[] =
+		{
+			{ BGFX_CAPS_VIDEO_CODEC_BIT_8,  DXGI_FORMAT_NV12 },
+			{ BGFX_CAPS_VIDEO_CODEC_BIT_10, DXGI_FORMAT_P010 },
+		};
+
+		static constexpr uint32_t kDepthMask = 0
+			| BGFX_CAPS_VIDEO_CODEC_BIT_8
+			| BGFX_CAPS_VIDEO_CODEC_BIT_10
+			;
 
 		const uint32_t supportedCount = videoDevice->GetVideoDecoderProfileCount();
 
@@ -1151,30 +1395,30 @@ namespace bgfx { namespace d3d11
 
 			for (uint32_t jj = 0; jj < BX_COUNTOF(s_profiles); ++jj)
 			{
-				if (0 == bx::memCmp(&profile, s_profiles[jj].guid, sizeof(GUID) ) )
+				if (0 != bx::memCmp(&profile, s_profiles[jj].guid, sizeof(GUID) ) )
 				{
-					BOOL supported = false;
-					hr = videoDevice->CheckVideoDecoderFormat(s_profiles[jj].guid, DXGI_FORMAT_NV12, &supported);
-
-					if (SUCCEEDED(hr)
-					&&  supported)
-					{
-						g_caps.codecs[s_profiles[jj].codec] |= s_profiles[jj].caps & getDecodableCodecCaps(s_profiles[jj].codec);
-						anySupported |= 0 != (s_profiles[jj].caps & getDecodableCodecCaps(s_profiles[jj].codec) );
-					}
-
-					supported = false;
-					hr = videoDevice->CheckVideoDecoderFormat(s_profiles[jj].guid, DXGI_FORMAT_P010, &supported);
-
-					if (SUCCEEDED(hr)
-					&&  supported)
-					{
-						g_caps.codecs[s_profiles[jj].codec] |= s_profiles[jj].caps & getDecodableCodecCaps(s_profiles[jj].codec);
-						anySupported |= 0 != (s_profiles[jj].caps & getDecodableCodecCaps(s_profiles[jj].codec) );
-					}
-
-					break;
+					continue;
 				}
+
+				for (uint32_t kk = 0; kk < BX_COUNTOF(s_depths); ++kk)
+				{
+					if (0 == (s_profiles[jj].caps & s_depths[kk].caps) )
+					{
+						continue;
+					}
+
+					BOOL supported = false;
+					hr = videoDevice->CheckVideoDecoderFormat(s_profiles[jj].guid, s_depths[kk].format, &supported);
+
+					if (SUCCEEDED(hr)
+					&&  supported)
+					{
+						g_caps.codecs[s_profiles[jj].codec] |= s_depths[kk].caps | (s_profiles[jj].caps & ~kDepthMask);
+						anySupported = true;
+					}
+				}
+
+				break;
 			}
 		}
 

@@ -2542,6 +2542,11 @@ public static partial class bgfx
 		/// </summary>
 		AV1,
 	
+		/// <summary>
+		/// VP9.
+		/// </summary>
+		VP9,
+	
 		Count
 	}
 	
@@ -2841,7 +2846,7 @@ public static partial class bgfx
 		public Limits limits;
 		public fixed byte colorSpace[5];
 		public fixed uint formats[105];
-		public fixed uint codecs[3];
+		public fixed uint codecs[4];
 	}
 	
 	public unsafe struct InternalData

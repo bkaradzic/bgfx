@@ -25,6 +25,10 @@ BIN = vs_debugfont.bin.h \
 	  cs_mipgen_oddxy.bin.h \
 	  cs_yuv_to_rgb.bin.h \
 	  cs_yuv_to_rgb_float.bin.h \
+	  cs_yuv_to_rgb_rgb10a2.bin.h \
+	  cs_yuv_to_rgb_ycbcr.bin.h \
+	  cs_yuv_to_rgb_ycbcr_float.bin.h \
+	  cs_yuv_to_rgb_ycbcr_rgb10a2.bin.h \
 	  cs_blit_texture_to_buffer.bin.h \
 	  cs_blit_buffer_to_texture.bin.h \
 	  cs_blit_texture_to_buffer_uint.bin.h \
@@ -128,6 +132,24 @@ cs_yuv_to_rgb.bin.h : cs_yuv_to_rgb.sc cs_yuv_to_rgb.sh
 
 cs_yuv_to_rgb_float.bin.h : cs_yuv_to_rgb_float.sc cs_yuv_to_rgb.sh
 	$(call shader-embedded-compute)
+
+cs_yuv_to_rgb_rgb10a2.bin.h : cs_yuv_to_rgb_rgb10a2.sc cs_yuv_to_rgb.sh
+	$(call shader-embedded-compute)
+
+define shader-embedded-spirv
+	@echo [$(<)]
+	 $(SILENT) $(SHADERC) --type c --platform linux -p spirv --combined-samplers -f $(<) -o "$(SHADER_TMP)" --bin2c $(basename $(<))_spv
+	 @cat "$(SHADER_TMP)" > $(@)
+endef
+
+cs_yuv_to_rgb_ycbcr.bin.h : cs_yuv_to_rgb_ycbcr.sc cs_yuv_to_rgb_ycbcr.sh
+	$(call shader-embedded-spirv)
+
+cs_yuv_to_rgb_ycbcr_float.bin.h : cs_yuv_to_rgb_ycbcr_float.sc cs_yuv_to_rgb_ycbcr.sh
+	$(call shader-embedded-spirv)
+
+cs_yuv_to_rgb_ycbcr_rgb10a2.bin.h : cs_yuv_to_rgb_ycbcr_rgb10a2.sc cs_yuv_to_rgb_ycbcr.sh
+	$(call shader-embedded-spirv)
 
 cs_blit_texture_to_buffer.bin.h : cs_blit_texture_to_buffer.sc
 	$(call shader-embedded-compute)

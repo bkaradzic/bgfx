@@ -321,6 +321,49 @@ namespace h264 {
 		PROFILE_IDC_HIGH_444 = 244,
 	};
 
+	enum LEVEL_IDC
+	{
+		LEVEL_IDC_1B = 9,
+		LEVEL_IDC_1_0 = 10,
+		LEVEL_IDC_1_1 = 11,
+		LEVEL_IDC_1_2 = 12,
+		LEVEL_IDC_1_3 = 13,
+		LEVEL_IDC_2_0 = 20,
+		LEVEL_IDC_2_1 = 21,
+		LEVEL_IDC_2_2 = 22,
+		LEVEL_IDC_3_0 = 30,
+		LEVEL_IDC_3_1 = 31,
+		LEVEL_IDC_3_2 = 32,
+		LEVEL_IDC_4_0 = 40,
+		LEVEL_IDC_4_1 = 41,
+		LEVEL_IDC_4_2 = 42,
+		LEVEL_IDC_5_0 = 50,
+		LEVEL_IDC_5_1 = 51,
+		LEVEL_IDC_5_2 = 52,
+		LEVEL_IDC_6_0 = 60,
+		LEVEL_IDC_6_1 = 61,
+		LEVEL_IDC_6_2 = 62,
+	};
+
+	enum CHROMA_FORMAT_IDC
+	{
+		CHROMA_FORMAT_IDC_MONOCHROME = 0,
+		CHROMA_FORMAT_IDC_420 = 1,
+		CHROMA_FORMAT_IDC_422 = 2,
+		CHROMA_FORMAT_IDC_444 = 3,
+	};
+
+	enum MMCO
+	{
+		MMCO_END = 0,
+		MMCO_UNMARK_SHORT_TERM = 1,
+		MMCO_UNMARK_LONG_TERM = 2,
+		MMCO_SHORT_TERM_TO_LONG_TERM = 3,
+		MMCO_MAX_LONG_TERM_FRAME_IDX = 4,
+		MMCO_UNMARK_ALL = 5,
+		MMCO_CURRENT_TO_LONG_TERM = 6,
+	};
+
 	enum NAL_REF_IDC
 	{
 		NAL_REF_IDC_PRIORITY_HIGHEST = 3,
@@ -400,29 +443,18 @@ namespace h264 {
 		}
 		constexpr unsigned ue()
 		{
-			int r = 0;
 			int i = 0;
 
 			while ((u1() == 0) && (i < 32) && (!eof()))
 			{
 				i++;
 			}
-			r = u(i);
-			r += (1 << i) - 1;
-			return r;
+			return u(i) + unsigned((1ull << i) - 1);
 		}
 		constexpr int se()
 		{
-			int r = ue();
-			if (r & 0x01)
-			{
-				r = (r + 1) / 2;
-			}
-			else
-			{
-				r = -(r / 2);
-			}
-			return r;
+			const unsigned r = ue();
+			return (r & 0x01) ? int(r / 2 + 1) : -int(r / 2);
 		}
 	};
 

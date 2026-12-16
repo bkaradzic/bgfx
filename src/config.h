@@ -218,6 +218,13 @@
 #define BGFX_CONFIG_VIDEO_VULKAN (true \
 	&& BGFX_CONFIG_VIDEO               \
 	&& BGFX_CONFIG_RENDERER_VULKAN     \
+	&& !BX_PLATFORM_ANDROID            \
+	)
+
+#define BGFX_CONFIG_VIDEO_MEDIACODEC (true \
+	&& BGFX_CONFIG_VIDEO                   \
+	&& BGFX_CONFIG_RENDERER_VULKAN         \
+	&& BX_PLATFORM_ANDROID                 \
 	)
 
 /// Enable use of renderer-specific API extensions (e.g. OpenGL extensions,

@@ -1,7 +1,7 @@
 -- vim: syntax=lua
 -- bgfx interface
 
-version(177)
+version(178)
 
 typedef "bool"
 typedef "char"
@@ -800,6 +800,7 @@ enum.VideoCodec { comment = "Video codecs:", section = "Video" }
 	.H264 --- H.264 / AVC.
 	.H265 --- H.265 / HEVC.
 	.AV1  --- AV1.
+	.VP9  --- VP9.
 	()
 
 --- Primitive topology.
@@ -1251,7 +1252,7 @@ struct.TextureInfo { section = "Textures" }
 struct.VideoDecoderInit { section = "Textures" }
 	.magic             "uint32_t"         --- Structure magic. Must be `BX_MAKEFOURCC('V', 'D', 'I', 0x0)`.
 	.codec             "VideoCodec::Enum" --- Video codec. See: `VideoCodec::Enum`.
-	.parameterSets     "const uint8_t*"   --- Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+	.parameterSets     "const uint8_t*"   --- Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 	.parameterSetsSize "uint32_t"         --- Parameter sets size in bytes.
 	.cachedAuBytes     "uint32_t"         --- Soft cap (in bytes) on the streaming access-unit FIFO (when
 	                                      --- `BGFX_VIDEO_DECODER_INIT_RETAIN` is NOT set). 0 selects the

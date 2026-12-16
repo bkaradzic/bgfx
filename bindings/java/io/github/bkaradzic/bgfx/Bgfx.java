@@ -6625,6 +6625,10 @@ public final class Bgfx {
 		 * AV1.
 		 */
 		AV1,
+		/**
+		 * VP9.
+		 */
+		VP9,
 
 		/**
 		 * Number of native enum values.
@@ -7136,7 +7140,7 @@ public final class Bgfx {
 			Bgfx.Caps.Limits.LAYOUT.withName("limits"),
 			MemoryLayout.sequenceLayout(5, ValueLayout.JAVA_BOOLEAN).withName("colorSpace"),
 			MemoryLayout.sequenceLayout(105, ValueLayout.JAVA_INT).withName("formats"),
-			MemoryLayout.sequenceLayout(3, ValueLayout.JAVA_INT).withName("codecs"));
+			MemoryLayout.sequenceLayout(4, ValueLayout.JAVA_INT).withName("codecs"));
 		private static final VarHandle VH_RENDERERTYPE = LAYOUT.varHandle(
 			MemoryLayout.PathElement.groupElement("rendererType"));
 		private static final VarHandle VH_SUPPORTED = LAYOUT.varHandle(
@@ -10491,7 +10495,7 @@ public final class Bgfx {
 		}
 
 		/**
-		 * Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+		 * Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 		 * @return the field value
 		 */
 		public MemorySegment parameterSets() {

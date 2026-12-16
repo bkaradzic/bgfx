@@ -1665,6 +1665,7 @@ int _main_(int _argc, char** _argv)
 		static const char* const s_h264Ext[]      = { "264", "h264",         NULL };
 		static const char* const s_h265Ext[]      = { "265", "h265", "hevc", NULL };
 		static const char* const s_av1Ext[]       = { "av1", "obu",  "ivf",  NULL };
+		static const char* const s_vp9Ext[]       = { "ivf", "mkv",  "webm", NULL };
 
 		static const CodecExt s_codecExt[] =
 		{
@@ -1672,6 +1673,7 @@ int _main_(int _argc, char** _argv)
 			{ bgfx::VideoCodec::H264,  s_h264Ext      },
 			{ bgfx::VideoCodec::H265,  s_h265Ext      },
 			{ bgfx::VideoCodec::AV1,   s_av1Ext       },
+			{ bgfx::VideoCodec::VP9,   s_vp9Ext       },
 		};
 
 		for (uint32_t ii = 0; ii < BX_COUNTOF(s_codecExt); ++ii)
@@ -1686,7 +1688,17 @@ int _main_(int _argc, char** _argv)
 
 			for (const char* const* ext = codecExt.ext; NULL != *ext && s_numSupportedExt < BX_COUNTOF(s_supportedExt); ++ext)
 			{
-				s_supportedExt[s_numSupportedExt++] = *ext;
+				bool listed = false;
+
+				for (uint32_t jj = 0; jj < s_numSupportedExt && !listed; ++jj)
+				{
+					listed = 0 == bx::strCmpI(s_supportedExt[jj], *ext);
+				}
+
+				if (!listed)
+				{
+					s_supportedExt[s_numSupportedExt++] = *ext;
+				}
 			}
 		}
 
@@ -2053,6 +2065,7 @@ int _main_(int _argc, char** _argv)
 							", H.264", // VideoCodec::H264
 							", H.265", // VideoCodec::H265
 							", AV1",   // VideoCodec::AV1
+							", VP9",   // VideoCodec::VP9
 						};
 						static_assert(BX_COUNTOF(s_videoCodecName) == bgfx::VideoCodec::Count);
 						const bgfx::VideoCodec::Enum codec = videoPlayer.codec();

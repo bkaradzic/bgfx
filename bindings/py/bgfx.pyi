@@ -452,7 +452,9 @@ class VideoCodec(enum.IntEnum):
 	H265 = 1
 	# AV1.
 	AV1 = 2
-	Count = 3
+	# VP9.
+	VP9 = 3
+	Count = 4
 
 # Primitive topology.
 class Topology(enum.IntEnum):
@@ -1753,7 +1755,7 @@ class VideoDecoderInit(ctypes.Structure):
 	magic: int
 	# Video codec. See: `VideoCodec::Enum`.
 	codec: int
-	# Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+	# Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 	parameterSets: Any
 	# Parameter sets size in bytes.
 	parameterSetsSize: int

@@ -2555,6 +2555,11 @@ public static class bgfx
 		/// </summary>
 		AV1,
 	
+		/// <summary>
+		/// VP9.
+		/// </summary>
+		VP9,
+	
 		Count
 	}
 	
@@ -2866,7 +2871,7 @@ public static class bgfx
 		public Limits limits;
 		public uint8[5] colorSpace;
 		public uint32[105] formats;
-		public uint32[3] codecs;
+		public uint32[4] codecs;
 	}
 	
 	[CRepr]

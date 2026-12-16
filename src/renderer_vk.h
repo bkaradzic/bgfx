@@ -9,22 +9,28 @@
 #if BX_PLATFORM_ANDROID
 #	define VK_USE_PLATFORM_ANDROID_KHR
 #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_ANDROID
+#	define VK_IMPORT_DEVICE_PLATFORM   VK_IMPORT_DEVICE_ANDROID
 #elif BX_PLATFORM_LINUX
 #	define VK_USE_PLATFORM_WAYLAND_KHR
 #	define VK_USE_PLATFORM_XLIB_KHR
 #	define VK_USE_PLATFORM_XCB_KHR
 #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_LINUX
+#	define VK_IMPORT_DEVICE_PLATFORM
 #elif BX_PLATFORM_WINDOWS
 #	define VK_USE_PLATFORM_WIN32_KHR
 #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_WINDOWS
+#	define VK_IMPORT_DEVICE_PLATFORM
 #elif BX_PLATFORM_OSX
 #	define VK_USE_PLATFORM_MACOS_MVK
 #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_MACOS
+#	define VK_IMPORT_DEVICE_PLATFORM
 #elif BX_PLATFORM_NX
 # define VK_USE_PLATFORM_VI_NN
 #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_NX
+#	define VK_IMPORT_DEVICE_PLATFORM
 #else
 #	define VK_IMPORT_INSTANCE_PLATFORM
+#	define VK_IMPORT_DEVICE_PLATFORM
 #endif // BX_PLATFORM_*
 
 #define VK_NO_STDDEF_H
@@ -62,6 +68,10 @@
 #define VK_IMPORT_INSTANCE_ANDROID                                     \
 			/* VK_KHR_android_surface */                               \
 			VK_IMPORT_INSTANCE_FUNC(true,  vkCreateAndroidSurfaceKHR); \
+
+#define VK_IMPORT_DEVICE_ANDROID                                                      \
+			/* VK_ANDROID_external_memory_android_hardware_buffer */                  \
+			VK_IMPORT_DEVICE_FUNC(true, vkGetAndroidHardwareBufferPropertiesANDROID); \
 
 #define VK_IMPORT_INSTANCE_LINUX                                                              \
 			/* VK_KHR_wayland_surface */                                                      \
@@ -189,6 +199,7 @@
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdDrawIndexedIndirect);                   \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdDispatch);                              \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdDispatchIndirect);                      \
+			VK_IMPORT_DEVICE_FUNC(false, vkCmdPushConstants);                         \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdBindPipeline);                          \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetStencilReference);                   \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetStencilCompareMask);                 \
@@ -242,6 +253,9 @@
 			VK_IMPORT_DEVICE_FUNC(true,  vkLatencySleepNV);                           \
 			VK_IMPORT_DEVICE_FUNC(true,  vkSetLatencyMarkerNV);                       \
 			VK_IMPORT_DEVICE_FUNC(true,  vkGetLatencyTimingsNV);                      \
+			/* 1.1 */                                                                 \
+			VK_IMPORT_DEVICE_FUNC(true,  vkCreateSamplerYcbcrConversion);             \
+			VK_IMPORT_DEVICE_FUNC(true,  vkDestroySamplerYcbcrConversion);            \
 			/* 1.2 */                                                                 \
 			VK_IMPORT_DEVICE_FUNC(true,  vkWaitSemaphores);                           \
 			/* VK_KHR_video_queue / VK_KHR_video_decode_queue */                      \
@@ -257,6 +271,7 @@
 			VK_IMPORT_DEVICE_FUNC(true, vkUpdateVideoSessionParametersKHR);           \
 			/* VK_KHR_video_decode_queue */                                           \
 			VK_IMPORT_DEVICE_FUNC(true, vkCmdDecodeVideoKHR);                         \
+			VK_IMPORT_DEVICE_PLATFORM
 
 #define VK_DESTROY                                \
 			VK_DESTROY_FUNC(Buffer);              \
@@ -1109,6 +1124,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 			setAllocatorHandle(m_release, g_allocatorHandle);
 			setAllocatorHandle(m_recycleAllocs, g_allocatorHandle);
 			setAllocatorHandle(m_transientStaging, g_allocatorHandle);
+			setAllocatorHandle(m_releaseCallback, g_allocatorHandle);
 		}
 
 		VkResult init(uint32_t _queueFamily, VkQueue _queue);
@@ -1124,6 +1140,7 @@ VK_DESTROY_FUNC(DescriptorSet);
 		void release(uint64_t _handle, VkObjectType _type);
 		void recycleMemory(DeviceMemoryAllocationVK _mem);
 		void releaseTransientStaging(TransientStaging* _staging);
+		void release(void (*_fn)(void*), void* _userData);
 		void consume();
 
 		void addExternal(TextureHandle _handle);
@@ -1163,10 +1180,17 @@ VK_DESTROY_FUNC(DescriptorSet);
 			uint64_t m_handle;
 		};
 
+		struct Callback
+		{
+			void (*m_fn)(void*);
+			void* m_userData;
+		};
+
 		using ResourceArray = bx::ArrayT<Resource>;
 		ResourceArray m_release[BGFX_CONFIG_MAX_FRAME_LATENCY];
 		bx::ArrayT<DeviceMemoryAllocationVK> m_recycleAllocs[BGFX_CONFIG_MAX_FRAME_LATENCY];
 		bx::ArrayT<TransientStaging*> m_transientStaging[BGFX_CONFIG_MAX_FRAME_LATENCY];
+		bx::ArrayT<Callback> m_releaseCallback[BGFX_CONFIG_MAX_FRAME_LATENCY];
 		using ExternalTextureArray = bx::ArrayT<TextureHandle>;
 		ExternalTextureArray m_external{g_allocatorHandle};
 

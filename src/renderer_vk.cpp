@@ -409,9 +409,12 @@ VK_IMPORT_DEVICE
 			KHR_video_decode_h264,
 			KHR_video_decode_h265,
 			KHR_video_decode_av1,
+			KHR_video_decode_vp9,
 			NV_low_latency2,
 
 #	if BX_PLATFORM_ANDROID
+			ANDROID_external_memory_android_hardware_buffer,
+			EXT_queue_family_foreign,
 			KHR_android_surface,
 #	elif BX_PLATFORM_LINUX
 			KHR_wayland_surface,
@@ -440,46 +443,49 @@ VK_IMPORT_DEVICE
 	//
 	static Extension s_extension[] =
 	{
-		{ "VK_EXT_conservative_rasterization",      1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_custom_border_color",             1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_debug_report",                    1, false, false, false,                                                         Layer::Count },
-		{ "VK_EXT_debug_utils",                     1, false, false, BGFX_CONFIG_DEBUG_OBJECT_NAME || BGFX_CONFIG_DEBUG_ANNOTATION, Layer::Count },
-		{ "VK_EXT_line_rasterization",              1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_memory_budget",                   1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_shader_viewport_index_layer",     1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_surface_maintenance1",            1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_swapchain_colorspace",            1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_swapchain_maintenance1",          1, false, false, true,                                                          Layer::Count },
-		{ "VK_EXT_validation_features",             1, false, false, false,                                                         Layer::VK_LAYER_KHRONOS_validation },
-		{ "VK_KHR_16bit_storage",                   1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_create_renderpass2",              1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_depth_stencil_resolve",           1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_draw_indirect_count",             1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_fragment_shading_rate",           1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_get_physical_device_properties2", 1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_get_surface_capabilities2",       1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_present_id",                      1, false, false, false,                                                         Layer::Count },
-		{ "VK_KHR_shader_float16_int8",             1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_surface_maintenance1",            1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_swapchain_maintenance1",          1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_video_queue",                     1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_video_decode_queue",              1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_video_decode_h264",               1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_video_decode_h265",               1, false, false, true,                                                          Layer::Count },
-		{ "VK_KHR_video_decode_av1",                1, false, false, true,                                                          Layer::Count },
-		{ "VK_NV_low_latency2",                     2, false, false, false,                                                         Layer::Count },
+		{ "VK_EXT_conservative_rasterization",                  1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_custom_border_color",                         1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_debug_report",                                1, false, false, false,                                                         Layer::Count },
+		{ "VK_EXT_debug_utils",                                 1, false, false, BGFX_CONFIG_DEBUG_OBJECT_NAME || BGFX_CONFIG_DEBUG_ANNOTATION, Layer::Count },
+		{ "VK_EXT_line_rasterization",                          1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_memory_budget",                               1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_shader_viewport_index_layer",                 1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_surface_maintenance1",                        1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_swapchain_colorspace",                        1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_swapchain_maintenance1",                      1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_validation_features",                         1, false, false, false,                                                         Layer::VK_LAYER_KHRONOS_validation },
+		{ "VK_KHR_16bit_storage",                               1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_create_renderpass2",                          1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_depth_stencil_resolve",                       1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_draw_indirect_count",                         1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_fragment_shading_rate",                       1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_get_physical_device_properties2",             1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_get_surface_capabilities2",                   1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_present_id",                                  1, false, false, false,                                                         Layer::Count },
+		{ "VK_KHR_shader_float16_int8",                         1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_surface_maintenance1",                        1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_swapchain_maintenance1",                      1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_queue",                                 1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_decode_queue",                          1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_decode_h264",                           1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_decode_h265",                           1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_decode_av1",                            1, false, false, true,                                                          Layer::Count },
+		{ "VK_KHR_video_decode_vp9",                            1, false, false, true,                                                          Layer::Count },
+		{ "VK_NV_low_latency2",                                 2, false, false, false,                                                         Layer::Count },
 #	if BX_PLATFORM_ANDROID
-		{ VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,    1, false, false, true,                                                          Layer::Count },
+		{ "VK_ANDROID_external_memory_android_hardware_buffer", 1, false, false, true,                                                          Layer::Count },
+		{ "VK_EXT_queue_family_foreign",                        1, false, false, true,                                                          Layer::Count },
+		{ VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,                1, false, false, true,                                                          Layer::Count },
 #	elif BX_PLATFORM_LINUX
-		{ VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,    1, false, false, true,                                                          Layer::Count },
-		{ VK_KHR_XLIB_SURFACE_EXTENSION_NAME,       1, false, false, true,                                                          Layer::Count },
-		{ VK_KHR_XCB_SURFACE_EXTENSION_NAME,        1, false, false, true,                                                          Layer::Count },
+		{ VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,                1, false, false, true,                                                          Layer::Count },
+		{ VK_KHR_XLIB_SURFACE_EXTENSION_NAME,                   1, false, false, true,                                                          Layer::Count },
+		{ VK_KHR_XCB_SURFACE_EXTENSION_NAME,                    1, false, false, true,                                                          Layer::Count },
 #	elif BX_PLATFORM_WINDOWS
-		{ VK_KHR_WIN32_SURFACE_EXTENSION_NAME,      1, false, false, true,                                                          Layer::Count },
+		{ VK_KHR_WIN32_SURFACE_EXTENSION_NAME,                  1, false, false, true,                                                          Layer::Count },
 #	elif BX_PLATFORM_OSX
-		{ VK_MVK_MACOS_SURFACE_EXTENSION_NAME,      1, false, false, true,                                                          Layer::Count },
+		{ VK_MVK_MACOS_SURFACE_EXTENSION_NAME,                  1, false, false, true,                                                          Layer::Count },
 #	elif BX_PLATFORM_NX
-		{ VK_NN_VI_SURFACE_EXTENSION_NAME,          1, false, false, true,                                                          Layer::Count },
+		{ VK_NN_VI_SURFACE_EXTENSION_NAME,                      1, false, false, true,                                                          Layer::Count },
 #	endif
 	};
 	static_assert(Extension::Count == BX_COUNTOF(s_extension) );
@@ -1375,17 +1381,12 @@ VK_IMPORT_DEVICE
 		return false;
 	}
 
-	uint32_t getPhysicalDeviceRank(VkPhysicalDevice _physicalDevice, uint32_t _instanceApiVersion, bool _canPresent)
+	VkDriverId getDriverId(VkPhysicalDevice _physicalDevice, const VkPhysicalDeviceProperties& _pdp, uint32_t _instanceApiVersion)
 	{
-		VkPhysicalDeviceProperties pdp;
-		vkGetPhysicalDeviceProperties(_physicalDevice, &pdp);
-
-		VkDriverId driverId = VkDriverId(0);
-
 		if (true
 		&&  NULL != vkGetPhysicalDeviceProperties2KHR
 		&&  VK_API_VERSION_1_2 <= _instanceApiVersion
-		&&  VK_API_VERSION_1_2 <= pdp.apiVersion
+		&&  VK_API_VERSION_1_2 <= _pdp.apiVersion
 		   )
 		{
 			VkPhysicalDeviceDriverProperties driverProperties =
@@ -1406,8 +1407,19 @@ VK_IMPORT_DEVICE
 			};
 
 			vkGetPhysicalDeviceProperties2KHR(_physicalDevice, &pdp2);
-			driverId = driverProperties.driverID;
+
+			return driverProperties.driverID;
 		}
+
+		return VkDriverId(0);
+	}
+
+	uint32_t getPhysicalDeviceRank(VkPhysicalDevice _physicalDevice, uint32_t _instanceApiVersion, bool _canPresent)
+	{
+		VkPhysicalDeviceProperties pdp;
+		vkGetPhysicalDeviceProperties(_physicalDevice, &pdp);
+
+		const VkDriverId driverId = getDriverId(_physicalDevice, pdp, _instanceApiVersion);
 
 		const bool layered = false
 			|| VK_DRIVER_ID_MESA_DOZEN                    == driverId
@@ -1494,6 +1506,10 @@ VK_IMPORT_DEVICE
 			VkPhysicalDevice16BitStorageFeatures storage16BitFeatures = {};
 			VkPhysicalDeviceTimelineSemaphoreFeatures timelineSemaphoreFeatures = {};
 			VkPhysicalDevicePresentIdFeaturesKHR presentIdFeatures = {};
+			VkPhysicalDeviceVideoDecodeVP9FeaturesKHR videoDecodeVp9Features = {};
+#if BX_PLATFORM_ANDROID
+			VkPhysicalDeviceSamplerYcbcrConversionFeatures samplerYcbcrConversionFeatures = {};
+#endif // BX_PLATFORM_ANDROID
 			VkPhysicalDeviceVulkan12Features vulkan12Features = {};
 			bool vulkan12FeaturesChained = false;
 			bool shaderOutputLayer       = false;
@@ -2172,6 +2188,73 @@ VK_IMPORT_INSTANCE
 					}
 				}
 
+				if (s_extension[Extension::KHR_video_decode_vp9].m_supported)
+				{
+					videoDecodeVp9Features =
+					{
+						.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_DECODE_VP9_FEATURES_KHR,
+						.pNext          = NULL,
+						.videoDecodeVP9 = VK_FALSE,
+					};
+
+					if (NULL != vkGetPhysicalDeviceFeatures2KHR)
+					{
+						VkPhysicalDeviceFeatures2KHR deviceFeatures2 =
+						{
+							.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2_KHR,
+							.pNext    = &videoDecodeVp9Features,
+							.features = {},
+						};
+
+						vkGetPhysicalDeviceFeatures2KHR(m_physicalDevice, &deviceFeatures2);
+					}
+
+					if (videoDecodeVp9Features.videoDecodeVP9)
+					{
+						videoDecodeVp9Features.pNext = (void*)nextFeatures;
+						nextFeatures = &videoDecodeVp9Features;
+					}
+					else
+					{
+						s_extension[Extension::KHR_video_decode_vp9].m_supported = false;
+					}
+				}
+
+#if BX_PLATFORM_ANDROID
+				if (s_extension[Extension::ANDROID_external_memory_android_hardware_buffer].m_supported)
+				{
+					samplerYcbcrConversionFeatures =
+					{
+						.sType                  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES,
+						.pNext                  = NULL,
+						.samplerYcbcrConversion = VK_FALSE,
+					};
+
+					if (NULL != vkGetPhysicalDeviceFeatures2KHR)
+					{
+						VkPhysicalDeviceFeatures2KHR deviceFeatures2 =
+						{
+							.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2_KHR,
+							.pNext    = &samplerYcbcrConversionFeatures,
+							.features = {},
+						};
+
+						vkGetPhysicalDeviceFeatures2KHR(m_physicalDevice, &deviceFeatures2);
+					}
+
+					if (samplerYcbcrConversionFeatures.samplerYcbcrConversion
+					&&  s_extension[Extension::EXT_queue_family_foreign].m_supported)
+					{
+						samplerYcbcrConversionFeatures.pNext = (void*)nextFeatures;
+						nextFeatures = &samplerYcbcrConversionFeatures;
+					}
+					else
+					{
+						s_extension[Extension::ANDROID_external_memory_android_hardware_buffer].m_supported = false;
+					}
+				}
+#endif // BX_PLATFORM_ANDROID
+
 				{
 					bool lowLatencySupported = true
 						&& s_extension[Extension::NV_low_latency2].m_supported
@@ -2739,6 +2822,7 @@ VK_IMPORT_DEVICE
 						.videoDecodeQueue       = m_videoDecodeQueue,
 						.globalQueue            = m_globalQueue,
 						.vendorId               = uint16_t(m_deviceProperties.vendorID),
+						.driverId               = getDriverId(m_physicalDevice, m_deviceProperties, m_instanceApiVersion),
 					});
 			}
 
@@ -5607,22 +5691,25 @@ VK_IMPORT_DEVICE
 
 			const FrameBufferVK& frameBuffer = getFrameBuffer(m_fbh);
 
-			PipelineMru key;
-			key.state           = _state;
-			key.stencil         = _stencil;
-			key.rgba            = _rgba;
-			key.sampleMask      = _sampleMask;
-			key.vshHash         = program.m_vsh->m_hash;
-			key.fshHash         = NULL != program.m_fsh ? program.m_fsh->m_hash : 0;
-			key.renderPassHash  = frameBuffer.m_renderPassHashKey;
-			key.depthBias       = _depthBias;
-			key.slopeScale      = _slopeScale;
-			key.biasClamp       = _biasClamp;
-			key.pipeline        = VK_NULL_HANDLE;
-			key.program         = _program.idx;
-			key.numStreams      = _numStreams;
-			key.numInstanceData = _numInstanceData;
-			key.depthClamp      = _depthClamp;
+			PipelineMru key
+			{
+				.state           = _state,
+				.stencil         = _stencil,
+				.rgba            = _rgba,
+				.sampleMask      = _sampleMask,
+				.vshHash         = program.m_vsh->m_hash,
+				.fshHash         = NULL != program.m_fsh ? program.m_fsh->m_hash : 0,
+				.renderPassHash  = frameBuffer.m_renderPassHashKey,
+				.layoutHash      = {},
+				.depthBias       = _depthBias,
+				.slopeScale      = _slopeScale,
+				.biasClamp       = _biasClamp,
+				.pipeline        = VK_NULL_HANDLE,
+				.program         = _program.idx,
+				.numStreams      = _numStreams,
+				.numInstanceData = _numInstanceData,
+				.depthClamp      = _depthClamp,
+			};
 
 			for (uint32_t ii = 0; ii < _numStreams; ++ii)
 			{
@@ -7261,6 +7348,21 @@ VK_IMPORT_DEVICE
 	void videoRelease(RendererContextVK* _renderer, VkImageView& _obj)
 	{
 		_renderer->release(_obj);
+	}
+
+	void videoRelease(RendererContextVK* _renderer, VkImage& _obj)
+	{
+		_renderer->release(_obj);
+	}
+
+	void videoRelease(RendererContextVK* _renderer, VkDeviceMemory& _obj)
+	{
+		_renderer->release(_obj);
+	}
+
+	void videoReleaseCallback(RendererContextVK* _renderer, void (*_fn)(void*), void* _userData)
+	{
+		_renderer->m_cmd.release(_fn, _userData);
 	}
 
 	RendererContextI* rendererCreate(const Init& _init)
@@ -13031,6 +13133,11 @@ VK_DESTROY
 		m_transientStaging[m_currentFrameInFlight].add(_staging);
 	}
 
+	void CommandQueueVK::release(void (*_fn)(void*), void* _userData)
+	{
+		m_releaseCallback[m_currentFrameInFlight].add({ .m_fn = _fn, .m_userData = _userData });
+	}
+
 	void CommandQueueVK::consume()
 	{
 		BGFX_PROFILER_SCOPE("CommandQueueVK::consume", kColorResource);
@@ -13084,6 +13191,13 @@ VK_DESTROY
 		}
 
 		m_release[m_consumeIndex].clear();
+
+		for (const Callback& callback : m_releaseCallback[m_consumeIndex])
+		{
+			callback.m_fn(callback.m_userData);
+		}
+
+		m_releaseCallback[m_consumeIndex].clear();
 	}
 
 	void CommandQueueVK::addExternal(TextureHandle _handle)

@@ -400,6 +400,7 @@ namespace bgfx
 			H264, //!< H.264 / AVC.
 			H265, //!< H.265 / HEVC.
 			AV1,  //!< AV1.
+			VP9,  //!< VP9.
 
 			Count
 		};
@@ -1079,7 +1080,7 @@ namespace bgfx
 	{
 		uint32_t magic;               //!< Structure magic. Must be `BX_MAKEFOURCC('V', 'D', 'I', 0x0)`.
 		VideoCodec::Enum codec;       //!< Video codec. See: `VideoCodec::Enum`.
-		const uint8_t* parameterSets; //!< Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1).
+		const uint8_t* parameterSets; //!< Codec parameter sets (Annex B for H.264/H.265, OBUs for AV1, a key frame for VP9).
 		uint32_t parameterSetsSize;   //!< Parameter sets size in bytes.
 		uint32_t cachedAuBytes;       //!< Soft cap (in bytes) on the streaming access-unit FIFO (when
 		                              ///  `BGFX_VIDEO_DECODER_INIT_RETAIN` is NOT set). 0 selects the
