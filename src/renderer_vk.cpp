@@ -3585,6 +3585,12 @@ VK_IMPORT_DEVICE
 			FrameBufferVK& frameBuffer = m_frameBuffers[_handle.idx];
 			if (m_fbh.idx == _handle.idx)
 			{
+				// Its attachments must not stay in their attachment layout.
+				if (!frameBuffer.isSwapChain() )
+				{
+					leaveFrameBuffer(frameBuffer);
+				}
+
 				m_fbh = BGFX_INVALID_HANDLE;
 				m_readOnlyDepthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 			}
@@ -4294,39 +4300,7 @@ VK_IMPORT_DEVICE
 
 			if (!oldFrameBuffer.isSwapChain()
 			&&  m_fbh.idx != _fbh.idx)			{
-				oldFrameBuffer.resolve();
-
-				for (uint8_t ii = 0, num = oldFrameBuffer.m_num; ii < num; ++ii)
-				{
-					TextureVK& texture = m_textures[oldFrameBuffer.m_texture[ii].idx];
-
-					if (isTransientDead(texture) )
-					{
-						continue;
-					}
-
-					texture.setState(m_commandBuffer, texture.m_sampledLayout);
-					if (VK_NULL_HANDLE != texture.m_singleMsaaImage)
-					{
-						texture.setState(m_commandBuffer, texture.m_sampledLayout, true);
-					}
-				}
-
-				if (isValid(oldFrameBuffer.m_depth) )
-				{
-					TextureVK& texture = m_textures[oldFrameBuffer.m_depth.idx];
-					const bool writeOnly  = 0 != (texture.m_flags&BGFX_TEXTURE_RT_WRITE_ONLY);
-
-					if (!writeOnly
-					&&  !isTransientDead(texture) )
-					{
-						texture.setState(m_commandBuffer, texture.m_sampledLayout);
-						if (VK_NULL_HANDLE != texture.m_singleMsaaImage)
-						{
-							texture.setState(m_commandBuffer, texture.m_sampledLayout, true);
-						}
-					}
-				}
+				leaveFrameBuffer(oldFrameBuffer);
 			}
 
 			m_readOnlyDepthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -4388,6 +4362,43 @@ VK_IMPORT_DEVICE
 
 			newFrameBuffer.markDirty();
 			m_fbh = _fbh;
+		}
+
+		void leaveFrameBuffer(FrameBufferVK& oldFrameBuffer)
+		{
+			oldFrameBuffer.resolve();
+
+			for (uint8_t ii = 0, num = oldFrameBuffer.m_num; ii < num; ++ii)
+			{
+				TextureVK& texture = m_textures[oldFrameBuffer.m_texture[ii].idx];
+
+				if (isTransientDead(texture) )
+				{
+					continue;
+				}
+
+				texture.setState(m_commandBuffer, texture.m_sampledLayout);
+				if (VK_NULL_HANDLE != texture.m_singleMsaaImage)
+				{
+					texture.setState(m_commandBuffer, texture.m_sampledLayout, true);
+				}
+			}
+
+			if (isValid(oldFrameBuffer.m_depth) )
+			{
+				TextureVK& texture = m_textures[oldFrameBuffer.m_depth.idx];
+				const bool writeOnly  = 0 != (texture.m_flags&BGFX_TEXTURE_RT_WRITE_ONLY);
+
+				if (!writeOnly
+				&&  !isTransientDead(texture) )
+				{
+					texture.setState(m_commandBuffer, texture.m_sampledLayout);
+					if (VK_NULL_HANDLE != texture.m_singleMsaaImage)
+					{
+						texture.setState(m_commandBuffer, texture.m_sampledLayout, true);
+					}
+				}
+			}
 		}
 
 		void setDebugWireframe(bool _wireframe)
