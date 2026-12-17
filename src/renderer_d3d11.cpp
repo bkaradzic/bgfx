@@ -2102,6 +2102,7 @@ namespace bgfx { namespace d3d11
 		{
 			if (m_fbh.idx == _handle.idx)
 			{
+				resolveFrameBuffer(BGFX_INVALID_HANDLE);
 				m_fbh = BGFX_INVALID_HANDLE;
 			}
 
