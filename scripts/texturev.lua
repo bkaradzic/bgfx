@@ -44,6 +44,7 @@ project "l-smash"
 			"-Wno-sign-compare",
 			"-Wno-type-limits",
 			"-Wno-undef",
+			"-Wno-unused-but-set-variable",
 			"-Wno-unused-function",
 			"-Wno-unused-parameter",
 		}
