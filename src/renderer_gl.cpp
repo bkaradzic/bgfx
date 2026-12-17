@@ -4147,6 +4147,8 @@ namespace bgfx { namespace gl
 		{
 			if (m_fbh.idx == _handle.idx)
 			{
+				resolveFrameBuffer(BGFX_INVALID_HANDLE);
+				m_resolveArea.clear();
 				m_fbh = BGFX_INVALID_HANDLE;
 			}
 
