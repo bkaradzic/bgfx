@@ -675,6 +675,8 @@ namespace bgfx { namespace mtl
 			, m_colorFormat(TextureFormat::Count)
 			, m_borrowedDepth(false)
 			, m_backBufferMemory(0)
+			, m_width(0)
+			, m_height(0)
 			, m_colorSpace(ColorSpace::Count)
 			, m_transparent(false)
 		{
@@ -707,6 +709,8 @@ namespace bgfx { namespace mtl
 		TextureFormat::Enum m_colorFormat;
 		bool m_borrowedDepth;
 		int64_t m_backBufferMemory;
+		uint32_t m_width;
+		uint32_t m_height;
 		ColorSpace::Enum m_colorSpace;
 		bool m_transparent;
 	};

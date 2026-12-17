@@ -6419,6 +6419,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		const TextureFormat::Enum formatDepthStencil = _desc.formatDepthStencil;
 
 		m_colorFormat = formatColor;
+		m_width       = _desc.width;
+		m_height      = _desc.height;
 
 		const int32_t sampleCount = s_msaa[(_desc.flags & BGFX_SWAP_CHAIN_MSAA_MASK)>>BGFX_SWAP_CHAIN_MSAA_SHIFT];
 
@@ -6613,7 +6615,22 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		{
 			const bool occluded = isWindowOccluded(m_nwh);
 
+			const CGSize size = m_metalLayer->drawableSize();
+
+			if (uint32_t(size.width)  != m_width
+			||  uint32_t(size.height) != m_height)
+			{
+				m_metalLayer->setDrawableSize(CGSizeMake(m_width, m_height) );
+			}
+
 			m_drawable = occluded ? NULL : m_metalLayer->nextDrawable();
+
+			if (NULL != m_drawable
+			&& (m_drawable->texture()->width()  != m_width
+			||  m_drawable->texture()->height() != m_height) )
+			{
+				m_drawable = NULL;
+			}
 
 			if (m_drawable != NULL)
 			{
@@ -6627,8 +6644,8 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 				desc->setTextureType(MTL::TextureType2D);
 
 				desc->setPixelFormat(m_metalLayer->pixelFormat() );
-				desc->setWidth(m_metalLayer->drawableSize().width);
-				desc->setHeight(m_metalLayer->drawableSize().height);
+				desc->setWidth(m_width);
+				desc->setHeight(m_height);
 
 				desc->setDepth(1);
 				desc->setMipmapLevelCount(1);

@@ -251,6 +251,7 @@ namespace bgfx { namespace mtl
 			int32_t          displayOrder;
 			int64_t          ptsUs;
 			uint32_t         generation;
+			float            yuvToRgb[12];
 		};
 
 		VideoDecoderMtl()
@@ -285,6 +286,7 @@ namespace bgfx { namespace mtl
 					.displayOrder = -1,
 					.ptsUs        = 0,
 					.generation   = 0,
+					.yuvToRgb     = {},
 				};
 			}
 		}
@@ -300,21 +302,53 @@ namespace bgfx { namespace mtl
 			m_cachedAuBytes = (0 != _init.cachedAuBytes) ? _init.cachedAuBytes : (4u << 20);
 			m_auQueue.configure(m_cachedAuBytes, 0 != (m_initFlags & BGFX_VIDEO_DECODER_INIT_RETAIN) );
 
+			if (!createFormatDescription(_init.parameterSets, _init.parameterSetsSize) )
+			{
+				return false;
+			}
+
+			if (!createSession() )
+			{
+				CFRelease(m_formatDesc);
+				m_formatDesc = NULL;
+
+				return false;
+			}
+
+			CVReturn cvr = CVMetalTextureCacheCreate(
+				  kCFAllocatorDefault
+				, NULL
+				, (id<MTLDevice>)_device
+				, NULL
+				, &m_textureCache
+				);
+
+			BX_ASSERT(kCVReturnSuccess == cvr, "CVMetalTextureCacheCreate failed: %d", (int)cvr);
+			BX_UNUSED(cvr);
+
+			return true;
+		}
+
+		bool createFormatDescription(const uint8_t* _data, uint32_t _size)
+		{
+			m_formatDesc = NULL;
+			m_bitDepth   = 8;
+
 			bool created = false;
 
 			switch (m_codec)
 			{
 			case VideoCodec::H264:
 			case VideoCodec::H265:
-				created = createFormatDescriptionFromParameterSets(_init);
+				created = createFormatDescriptionFromParameterSets(_data, _size);
 				break;
 
 			case VideoCodec::AV1:
-				created = createAv1FormatDescription(_init);
+				created = createAv1FormatDescription(_data, _size);
 				break;
 
 			case VideoCodec::VP9:
-				created = createVp9FormatDescription(_init);
+				created = createVp9FormatDescription(_data, _size);
 				break;
 
 			default:
@@ -340,36 +374,127 @@ namespace bgfx { namespace mtl
 					);
 			}
 
-			if (!createSession() )
-			{
-				CFRelease(m_formatDesc);
-				m_formatDesc = NULL;
-
-				return false;
-			}
-
-			CVReturn cvr = CVMetalTextureCacheCreate(
-				  kCFAllocatorDefault
-				, NULL
-				, (id<MTLDevice>)_device
-				, NULL
-				, &m_textureCache
-				);
-
-			BX_ASSERT(kCVReturnSuccess == cvr, "CVMetalTextureCacheCreate failed: %d", (int)cvr);
-			BX_UNUSED(cvr);
-
 			return true;
 		}
 
-		bool createFormatDescriptionFromParameterSets(const VideoDecoderInit& _init)
+		bool hasParameterSet(const uint8_t* _nal, uint32_t _nalSize) const
+		{
+			size_t count = 1;
+
+			for (size_t ii = 0; ii < count; ++ii)
+			{
+				const uint8_t* ps     = NULL;
+				size_t         psSize = 0;
+				OSStatus       status = noErr;
+
+				if (VideoCodec::H265 == m_codec)
+				{
+					if (__builtin_available(macOS 10.13, iOS 11.0, tvOS 11.0, *) )
+					{
+						status = CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(m_formatDesc, ii, &ps, &psSize, &count, NULL);
+					}
+					else
+					{
+						return false;
+					}
+				}
+				else
+				{
+					status = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(m_formatDesc, ii, &ps, &psSize, &count, NULL);
+				}
+
+				if (noErr != status)
+				{
+					return false;
+				}
+
+				if (_nalSize == psSize
+				&&  0 == bx::memCmp(_nal, ps, _nalSize) )
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool hasNewSequence(const uint8_t* _data, uint32_t _size) const
+		{
+			if (!peekAuIsKey(m_codec, _data, _size) )
+			{
+				return false;
+			}
+
+			if (VideoCodec::H264 != m_codec
+			&&  VideoCodec::H265 != m_codec)
+			{
+				return true;
+			}
+
+			bool result = false;
+
+			visitAnnexBNalUnits(_data, _size, [&](const uint8_t* _nal, uint32_t _nalSize)
+			{
+				if (0 == _nalSize)
+				{
+					return;
+				}
+
+				const bool isSps = VideoCodec::H265 == m_codec
+					? h265::NAL_UNIT_TYPE_SPS == getH265NalType(_nal, _nalSize)
+					: h264::NAL_UNIT_TYPE_SPS == (_nal[0] & kH264NalUnitTypeMask)
+					;
+
+				result = result || (isSps && !hasParameterSet(_nal, _nalSize) );
+			});
+
+			return result;
+		}
+
+		void updateFormatDescription(const uint8_t* _data, uint32_t _size)
+		{
+			if (!hasNewSequence(_data, _size) )
+			{
+				return;
+			}
+
+			const CMVideoFormatDescriptionRef prevFormatDesc = m_formatDesc;
+			const av1::SequenceHeader         prevAv1        = m_av1;
+			const Vp9Sequence                 prevVp9        = m_vp9;
+			const uint8_t                     prevBitDepth   = m_bitDepth;
+
+			float prevYuvToRgb[BX_COUNTOF(m_yuvToRgb)];
+			bx::memCopy(prevYuvToRgb, m_yuvToRgb, sizeof(m_yuvToRgb) );
+
+			if (!createFormatDescription(_data, _size)
+			||  CMFormatDescriptionEqual(m_formatDesc, prevFormatDesc) )
+			{
+				if (NULL != m_formatDesc)
+				{
+					CFRelease(m_formatDesc);
+				}
+
+				m_formatDesc = prevFormatDesc;
+				m_av1        = prevAv1;
+				m_vp9        = prevVp9;
+				m_bitDepth   = prevBitDepth;
+				bx::memCopy(m_yuvToRgb, prevYuvToRgb, sizeof(m_yuvToRgb) );
+
+				return;
+			}
+
+			destroySession();
+			CFRelease(prevFormatDesc);
+		}
+
+		bool createFormatDescriptionFromParameterSets(const uint8_t* _data, uint32_t _size)
 		{
 			const uint8_t* psPtrs[kMaxParameterSets];
 			size_t         psSize[kMaxParameterSets];
 			uint32_t       psCount = 0;
-			const bool     isHevc  = VideoCodec::H265 == _init.codec;
+			const bool     isHevc  = VideoCodec::H265 == m_codec;
 
-			visitAnnexBNalUnits(_init.parameterSets, _init.parameterSetsSize, [&](const uint8_t* _nal, uint32_t _nalSize)
+			visitAnnexBNalUnits(_data, _size, [&](const uint8_t* _nal, uint32_t _nalSize)
 			{
 				if (0 == _nalSize
 				||  psCount >= BX_COUNTOF(psPtrs) )
@@ -407,7 +532,7 @@ namespace bgfx { namespace mtl
 
 			if (0 == psCount)
 			{
-				BX_TRACE("VideoDecoderMtl: no parameter set NAL units found (codec=%d).", int(_init.codec) );
+				BX_TRACE("VideoDecoderMtl: no parameter set NAL units found (codec=%d).", int(m_codec) );
 				return false;
 			}
 
@@ -459,7 +584,7 @@ namespace bgfx { namespace mtl
 			return true;
 		}
 
-		bool createAv1FormatDescription(const VideoDecoderInit& _init)
+		bool createAv1FormatDescription(const uint8_t* _data, uint32_t _size)
 		{
 #if BGFX_VIDEO_METAL_AV1
 			const uint8_t* seqPayload     = NULL;
@@ -467,7 +592,7 @@ namespace bgfx { namespace mtl
 			uint8_t        seqExtension   = 0;
 			bool           seqHasExtension = false;
 
-			visitObus(_init.parameterSets, _init.parameterSetsSize, [&](av1::OBU_TYPE _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
+			visitObus(_data, _size, [&](av1::OBU_TYPE _type, uint8_t _extension, bool _hasExtension, const uint8_t* _payload, uint32_t _payloadSize)
 			{
 				if (av1::OBU_TYPE_SEQUENCE_HEADER == _type
 				&&  NULL == seqPayload)
@@ -525,15 +650,15 @@ namespace bgfx { namespace mtl
 				, int32_t(m_av1.max_frame_height_minus_1 + 1)
 				);
 #else
-			BX_UNUSED(_init);
+			BX_UNUSED(_data, _size);
 			return false;
 #endif // BGFX_VIDEO_METAL_AV1
 		}
 
-		bool createVp9FormatDescription(const VideoDecoderInit& _init)
+		bool createVp9FormatDescription(const uint8_t* _data, uint32_t _size)
 		{
 #if BGFX_VIDEO_METAL_VP9
-			if (!peekVp9Sequence(_init.parameterSets, _init.parameterSetsSize, m_vp9)
+			if (!peekVp9Sequence(_data, _size, m_vp9)
 			||  !isVp9SequenceDecodable(m_vp9) )
 			{
 				BX_TRACE("VideoDecoderMtl: no decodable VP9 key frame found.");
@@ -565,7 +690,7 @@ namespace bgfx { namespace mtl
 				, m_vp9.height
 				);
 #else
-			BX_UNUSED(_init);
+			BX_UNUSED(_data, _size);
 			return false;
 #endif // BGFX_VIDEO_METAL_VP9
 		}
@@ -898,6 +1023,8 @@ namespace bgfx { namespace mtl
 				destroySession();
 			}
 
+			updateFormatDescription(_bitstream, _bitstreamSize);
+
 			if (NULL == m_session
 			&&  !createSession() )
 			{
@@ -1008,6 +1135,7 @@ namespace bgfx { namespace mtl
 				ReorderedPicture& pic = m_reorderPool[poolIdx];
 				pic.displayOrder = int32_t(m_decodeCounter++ & 0x7fffffff);
 				pic.ptsUs        = _ptsUs;
+				bx::memCopy(pic.yuvToRgb, m_yuvToRgb, sizeof(m_yuvToRgb) );
 
 				refCon = (uintptr_t(pic.generation) << 32) | uintptr_t(poolIdx);
 			}
@@ -1066,6 +1194,7 @@ namespace bgfx { namespace mtl
 			const size_t yHeight = CVPixelBufferGetHeightOfPlane(pic, 0);
 			const size_t cWidth  = CVPixelBufferGetWidthOfPlane (pic, 1);
 			const size_t cHeight = CVPixelBufferGetHeightOfPlane(pic, 1);
+			const bool   is10Bit = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange == CVPixelBufferGetPixelFormatType(pic);
 
 			CVMetalTextureRef yMtlTex = NULL;
 			CVMetalTextureRef cMtlTex = NULL;
@@ -1075,7 +1204,7 @@ namespace bgfx { namespace mtl
 				, m_textureCache
 				, pic
 				, NULL
-				, 8 < m_bitDepth ? MTLPixelFormatR16Unorm : MTLPixelFormatR8Unorm
+				, is10Bit ? MTLPixelFormatR16Unorm : MTLPixelFormatR8Unorm
 				, yWidth, yHeight, 0
 				, &yMtlTex
 				);
@@ -1093,7 +1222,7 @@ namespace bgfx { namespace mtl
 				, m_textureCache
 				, pic
 				, NULL
-				, 8 < m_bitDepth ? MTLPixelFormatRG16Unorm : MTLPixelFormatRG8Unorm
+				, is10Bit ? MTLPixelFormatRG16Unorm : MTLPixelFormatRG8Unorm
 				, cWidth, cHeight, 1
 				, &cMtlTex
 				);
@@ -1143,7 +1272,7 @@ namespace bgfx { namespace mtl
 			cce->setSamplerState(linearClamp, 1);
 			cce->setTexture(cTex, 2);
 			cce->setSamplerState(linearClamp, 2);
-			cce->setBytes(m_yuvToRgb, sizeof(m_yuvToRgb), 0);
+			cce->setBytes(m_reorderPool[_poolIdx].yuvToRgb, sizeof(m_reorderPool[_poolIdx].yuvToRgb), 0);
 
 			const MTL::Size threadsPerGroup = MTL::Size::Make(8, 8, 1);
 			const MTL::Size groupCount      = MTL::Size::Make(
