@@ -269,6 +269,8 @@ namespace bgfx { namespace mtl
 			, m_decodeCounter(0)
 			, m_displayedSlot(-1)
 			, m_prevDisplayedSlot(-1)
+			, m_leadingUntilUs(INT64_MIN)
+			, m_isStart(true)
 			, m_sessionFailed(false)
 		{
 			bx::memSet(&m_av1, 0, sizeof(m_av1) );
@@ -752,6 +754,31 @@ namespace bgfx { namespace mtl
 			m_prevDisplayedSlot = -1;
 		}
 
+		bool isLeading(const uint8_t* _data, uint32_t _size, int64_t _ptsUs)
+		{
+			if (m_isStart)
+			{
+				m_isStart = false;
+
+				if (VideoCodec::H264 == m_codec
+				&&  !peekAuIsIdr(_data, _size) )
+				{
+					destroySession();
+					m_leadingUntilUs = _ptsUs;
+				}
+
+				return false;
+			}
+
+			if (_ptsUs < m_leadingUntilUs)
+			{
+				return true;
+			}
+
+			m_leadingUntilUs = INT64_MIN;
+			return false;
+		}
+
 		void destroy()
 		{
 			destroySession();
@@ -782,6 +809,8 @@ namespace bgfx { namespace mtl
 			if (0 != (_frame.flags & BGFX_VIDEO_DECODE_FRAME_SET) )
 			{
 				resetForSet();
+				m_isStart        = true;
+				m_leadingUntilUs = INT64_MIN;
 			}
 
 			if (NULL != _frame.bitstream
@@ -792,7 +821,12 @@ namespace bgfx { namespace mtl
 				for (uint32_t ii = 0; ii < _frame.numAus; ++ii)
 				{
 					const uint32_t auSize = _frame.aus[ii].size;
-					m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, peekAuIsKey(m_codec, bs, auSize) );
+
+					if (!isLeading(bs, auSize, _frame.aus[ii].ptsUs) )
+					{
+						m_auQueue.enqueue(bs, auSize, _frame.aus[ii].ptsUs, peekAuIsKey(m_codec, bs, auSize) );
+					}
+
 					bs += auSize;
 				}
 			}
@@ -1197,6 +1231,8 @@ namespace bgfx { namespace mtl
 		uint32_t          m_decodeCounter;
 		int32_t           m_displayedSlot;
 		int32_t           m_prevDisplayedSlot;
+		int64_t           m_leadingUntilUs;
+		bool              m_isStart;
 		bool              m_sessionFailed;
 		float             m_yuvToRgb[12];
 	};
