@@ -6851,6 +6851,8 @@ WGPU_IMPORT
 			.label = toWGPUStringView("SwapChainWGPU"),
 		};
 #elif BX_PLATFORM_OSX
+		m_metalLayer = toMetalLayer(m_nwh);
+
 		WGPUSurfaceSourceMetalLayer surfaceSource =
 		{
 			.chain =
@@ -6858,7 +6860,7 @@ WGPU_IMPORT
 				.next  = NULL,
 				.sType = WGPUSType_SurfaceSourceMetalLayer,
 			},
-			.layer = toMetalLayer(m_nwh),
+			.layer = m_metalLayer,
 		};
 
 		surfaceDesc =
@@ -6923,6 +6925,17 @@ WGPU_IMPORT
 		{
 			return;
 		}
+
+#if BX_PLATFORM_OSX
+		CAMetalLayer* metalLayer = (CAMetalLayer*)m_metalLayer;
+		const CGSize size = metalLayer.drawableSize;
+
+		if (uint32_t(size.width)  != m_surfaceConfig.width
+		||  uint32_t(size.height) != m_surfaceConfig.height)
+		{
+			metalLayer.drawableSize = CGSizeMake(m_surfaceConfig.width, m_surfaceConfig.height);
+		}
+#endif // BX_PLATFORM_OSX
 
 		WGPUSurfaceTexture surfaceTexture = WGPU_SURFACE_TEXTURE_INIT;
 		wgpuSurfaceGetCurrentTexture(m_surface, &surfaceTexture);

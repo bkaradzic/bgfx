@@ -678,6 +678,7 @@ namespace wgpu {
 	{
 		SwapChainWGPU()
 			: m_nwh(NULL)
+			, m_metalLayer(NULL)
 			, m_surface(NULL)
 			, m_texture(NULL)
 			, m_textureView(NULL)
@@ -705,6 +706,7 @@ namespace wgpu {
 		void present();
 
 		void* m_nwh;
+		void* m_metalLayer;
 		SwapChain m_desc;
 		SwapChain m_descPending;
 		WGPUSurfaceConfiguration m_surfaceConfig;
