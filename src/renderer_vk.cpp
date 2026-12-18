@@ -2043,14 +2043,22 @@ VK_IMPORT_INSTANCE
 				m_deviceShadingRateImageProperties = {};
 				m_deviceShadingRateImageProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR;
 
-				if (vkGetPhysicalDeviceProperties2KHR) {
-					VkPhysicalDeviceProperties2KHR pdp2;
-					pdp2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-					pdp2.pNext = &m_deviceShadingRateImageProperties;
+				if (NULL != vkGetPhysicalDeviceProperties2KHR)
+				{
+					VkPhysicalDeviceProperties2KHR pdp2 =
+					{
+						.sType      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+						.pNext      = s_extension[Extension::KHR_fragment_shading_rate].m_supported
+							? &m_deviceShadingRateImageProperties
+							: NULL
+							,
+						.properties = {},
+					};
 
 					vkGetPhysicalDeviceProperties2KHR(m_physicalDevice, &pdp2);
 					m_deviceProperties = pdp2.properties;
-				} else
+				}
+				else
 				{
 					vkGetPhysicalDeviceProperties(m_physicalDevice, &m_deviceProperties);
 				}
