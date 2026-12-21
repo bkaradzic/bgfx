@@ -9368,7 +9368,11 @@ VK_DESTROY
 			;
 
 		const VkImageUsageFlags usage = ici.usage;
-		const bx::EncodingType::Enum encoding = bx::EncodingType::Enum(bimg::getBlockInfo(bimg::TextureFormat::Enum(m_requestedFormat) ).encoding);
+		const bimg::TextureFormat::Enum requestedFormat = bimg::TextureFormat::Enum(m_requestedFormat);
+		const bx::EncodingType::Enum encoding = requestedFormat < bimg::TextureFormat::Count
+			? bx::EncodingType::Enum(bimg::getBlockInfo(requestedFormat).encoding)
+			: bx::EncodingType::Unorm
+			;
 
 		const bool transient = true
 			&& 0 != (m_flags & BGFX_TEXTURE_RT_TRANSIENT)
