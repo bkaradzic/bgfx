@@ -2853,7 +2853,12 @@ namespace bgfx
 		m_transientEnabled = false;
 		transientDestroy(m_submit->m_transientVb, false);
 		transientDestroy(m_submit->m_transientIb, true);
-		transientEvict(true);
+
+		{
+			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			transientEvict(true);
+		}
+
 		m_textVideoMemBlitter.shutdown();
 		m_clearQuad.shutdown();
 		m_mipGen.shutdown();
@@ -6615,13 +6620,26 @@ namespace bgfx
 
 	bool allocTransientBuffers(bgfx::TransientVertexBuffer* _tvb, const bgfx::VertexLayout& _layout, uint32_t _numVertices, bgfx::TransientIndexBuffer* _tib, uint32_t _numIndices, bool _index32)
 	{
+		BX_ASSERT(NULL != _tvb, "_tvb can't be NULL");
+		BX_ASSERT(NULL != _tib, "_tib can't be NULL");
+		BX_ASSERT(0 < _numVertices, "Requesting 0 vertices.");
+		BX_ASSERT(0 < _numIndices, "Requesting 0 indices.");
+		BX_ASSERT(isValid(_layout), "Invalid VertexLayout.");
+		BX_ASSERT(
+			  !_index32 || 0 != (g_caps.supported & BGFX_CAPS_INDEX32)
+			, "32-bit indices are not supported. Use bgfx::getCaps to check BGFX_CAPS_INDEX32 backend renderer capabilities."
+			);
+
 		BGFX_MUTEX_SCOPE(s_ctx->m_resourceApiLock);
 
-		if (_numVertices == getAvailTransientVertexBuffer(_numVertices, _layout)
-		&&  _numIndices  == getAvailTransientIndexBuffer(_numIndices, _index32) )
+		if (_numVertices == s_ctx->getAvailTransientVertexBufferLocked(_numVertices, _layout.m_stride)
+		&&  _numIndices  == s_ctx->getAvailTransientIndexBufferLocked(_numIndices, _index32) )
 		{
-			allocTransientVertexBuffer(_tvb, _numVertices, _layout);
-			allocTransientIndexBuffer(_tib, _numIndices, _index32);
+			const VertexLayoutHandle layoutHandle = s_ctx->findOrCreateVertexLayout(_layout, true);
+			BX_ASSERT(isValid(layoutHandle), "Failed to allocate vertex layout handle (BGFX_CONFIG_MAX_VERTEX_LAYOUTS, max: %d).", BGFX_CONFIG_MAX_VERTEX_LAYOUTS);
+
+			s_ctx->allocTransientVertexBufferLocked(_tvb, _numVertices, layoutHandle, _layout.m_stride);
+			s_ctx->allocTransientIndexBufferLocked(_tib, _numIndices, _index32);
 			return true;
 		}
 
@@ -7322,6 +7340,7 @@ namespace bgfx
 		, uint64_t _flags
 		, const Memory* _mem
 		, uint64_t _external
+		, bool _resourceApiLocked
 		)
 	{
 		if (BackbufferRatio::Count != _ratio)
@@ -7426,7 +7445,10 @@ namespace bgfx
 			&& NULL != _mem
 			&& 0 == (flags & BGFX_TEXTURE_INTERNAL_VIDEO_DECODE_DST)
 			;
-		return s_ctx->createTexture(mem, flags, 0, NULL, _ratio, immutable, _external);
+		return _resourceApiLocked
+			? s_ctx->createTextureLocked(mem, flags, 0, NULL, _ratio, immutable, _external)
+			: s_ctx->createTexture(mem, flags, 0, NULL, _ratio, immutable, _external)
+			;
 	}
 
 	TextureHandle allocTransientTexture2D(uint16_t _width, uint16_t _height, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags)
@@ -7453,16 +7475,16 @@ namespace bgfx
 			  "Use bgfx::getCaps to check `BGFX_CAPS_TEXTURE_EXTERNAL` backend renderer capabilities."
 			);
 		BX_ASSERT(_width > 0 && _height > 0, "Invalid texture size (width %d, height %d).", _width, _height);
-		return createTexture2D(BackbufferRatio::Count, _width, _height, _hasMips, _numLayers, _format, _flags, _mem, _external);
+		return createTexture2D(BackbufferRatio::Count, _width, _height, _hasMips, _numLayers, _format, _flags, _mem, _external, false);
 	}
 
 	TextureHandle createTexture2D(BackbufferRatio::Enum _ratio, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags)
 	{
 		BX_ASSERT(_ratio < BackbufferRatio::Count, "Invalid back buffer ratio.");
-		return createTexture2D(_ratio, 0, 0, _hasMips, _numLayers, _format, _flags, NULL, 0);
+		return createTexture2D(_ratio, 0, 0, _hasMips, _numLayers, _format, _flags, NULL, 0, false);
 	}
 
-	TextureHandle createTexture3D(uint16_t _width, uint16_t _height, uint16_t _depth, bool _hasMips, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external)
+	static TextureHandle createTexture3D(uint16_t _width, uint16_t _height, uint16_t _depth, bool _hasMips, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external, bool _resourceApiLocked)
 	{
 		BX_ASSERT(false
 			|| 0 == _external
@@ -7516,10 +7538,18 @@ namespace bgfx
 		};
 		bx::write(&writer, tc, bx::ErrorAssert{});
 
-		return s_ctx->createTexture(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external);
+		return _resourceApiLocked
+			? s_ctx->createTextureLocked(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external)
+			: s_ctx->createTexture(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external)
+			;
 	}
 
-	TextureHandle createTextureCube(uint16_t _size, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external)
+	TextureHandle createTexture3D(uint16_t _width, uint16_t _height, uint16_t _depth, bool _hasMips, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external)
+	{
+		return createTexture3D(_width, _height, _depth, _hasMips, _format, _flags, _mem, _external, false);
+	}
+
+	static TextureHandle createTextureCube(uint16_t _size, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external, bool _resourceApiLocked)
 	{
 		BX_ASSERT(false
 			|| 0 == _external
@@ -7574,7 +7604,82 @@ namespace bgfx
 		};
 		bx::write(&writer, tc, bx::ErrorAssert{});
 
-		return s_ctx->createTexture(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external);
+		return _resourceApiLocked
+			? s_ctx->createTextureLocked(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external)
+			: s_ctx->createTexture(mem, _flags, 0, NULL, BackbufferRatio::Count, NULL != _mem, _external)
+			;
+	}
+
+	TextureHandle createTextureCube(uint16_t _size, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags, const Memory* _mem, uint64_t _external)
+	{
+		return createTextureCube(_size, _hasMips, _numLayers, _format, _flags, _mem, _external, false);
+	}
+
+	TextureHandle Context::allocTransientTexture(uint16_t _width, uint16_t _height, uint16_t _depth, bool _cubeMap, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags)
+	{
+		BGFX_MUTEX_SCOPE(m_resourceApiLock);
+
+		BX_ASSERT(0 == (_flags & BGFX_TEXTURE_READ_BACK)
+			, "Transient texture can't be created with BGFX_TEXTURE_READ_BACK."
+			);
+		BX_ASSERT(0 != (_flags & (BGFX_TEXTURE_RT_MASK | BGFX_TEXTURE_COMPUTE_WRITE | BGFX_TEXTURE_BLIT_DST) )
+			, "Transient texture must be written to: BGFX_TEXTURE_RT*, BGFX_TEXTURE_COMPUTE_WRITE or BGFX_TEXTURE_BLIT_DST."
+			);
+
+		const uint32_t frameNum = m_submit->m_frameNum;
+
+		for (uint32_t ii = 0, num = m_transientTextures.getCount(); ii < num; ++ii)
+		{
+			TransientTexture& tt = m_transientTextures[ii];
+
+			if (frameNum   != tt.frameNum
+			&&  _width     == tt.width
+			&&  _height    == tt.height
+			&&  _depth     == tt.depth
+			&&  _cubeMap   == tt.cubeMap
+			&&  _hasMips   == tt.hasMips
+			&&  _numLayers == tt.numLayers
+			&&  _format    == tt.format
+			&&  _flags     == tt.flags)
+			{
+				tt.frameNum = frameNum;
+				m_textureRef[tt.handle.idx].m_transientFrame = frameNum;
+				return tt.handle;
+			}
+		}
+
+		const uint64_t flags = _flags | BGFX_TEXTURE_INTERNAL_TRANSIENT;
+
+		const TextureHandle handle = _cubeMap
+			? createTextureCube(_width, _hasMips, _numLayers, _format, flags, NULL, 0, true)
+			: 0 < _depth
+			? createTexture3D(_width, _height, _depth, _hasMips, _format, flags, NULL, 0, true)
+			: createTexture2D(BackbufferRatio::Count, _width, _height, _hasMips, _numLayers, _format, flags, NULL, 0, true)
+			;
+
+		if (isValid(handle) )
+		{
+			TextureRef& ref = m_textureRef[handle.idx];
+			ref.m_transient      = true;
+			ref.m_transientFrame = frameNum;
+			m_transientTextureBits.set(handle.idx, true);
+
+			m_transientTextures.add(
+				{
+					.handle    = handle,
+					.frameNum  = frameNum,
+					.width     = _width,
+					.height    = _height,
+					.depth     = _depth,
+					.numLayers = _numLayers,
+					.format    = _format,
+					.flags     = _flags,
+					.cubeMap   = _cubeMap,
+					.hasMips   = _hasMips,
+				});
+		}
+
+		return handle;
 	}
 
 	void setName(TextureHandle _handle, const char* _name, int32_t _len)
