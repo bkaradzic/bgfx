@@ -6464,7 +6464,11 @@ namespace bgfx
 		BGFX_API_FUNC(void destroyIndexBuffer(IndexBufferHandle _handle) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			destroyIndexBufferLocked(_handle);
+		}
 
+		void destroyIndexBufferLocked(IndexBufferHandle _handle)
+		{
 			BGFX_CHECK_HANDLE("destroyIndexBuffer", m_indexBufferHandle, _handle);
 			bool ok = m_submit->free(_handle); BX_UNUSED(ok);
 			BX_ASSERT(ok, "Index buffer handle %d is already destroyed!", _handle.idx);
@@ -6585,7 +6589,11 @@ namespace bgfx
 		BGFX_API_FUNC(void destroyVertexBuffer(VertexBufferHandle _handle) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			destroyVertexBufferLocked(_handle);
+		}
 
+		void destroyVertexBufferLocked(VertexBufferHandle _handle)
+		{
 			BGFX_CHECK_HANDLE("destroyVertexBuffer", m_vertexBufferHandle, _handle);
 			bool ok = m_submit->free(_handle); BX_UNUSED(ok);
 			BX_ASSERT(ok, "Vertex buffer handle %d is already destroyed!", _handle.idx);
@@ -6667,7 +6675,11 @@ namespace bgfx
 		BGFX_API_FUNC(DynamicIndexBufferHandle createDynamicIndexBuffer(uint32_t _num, uint16_t _flags) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return createDynamicIndexBufferLocked(_num, _flags);
+		}
 
+		DynamicIndexBufferHandle createDynamicIndexBufferLocked(uint32_t _num, uint16_t _flags)
+		{
 			DynamicIndexBufferHandle handle = { m_dynamicIndexBufferHandle.alloc() };
 			if (!isValid(handle) )
 			{
@@ -6707,7 +6719,7 @@ namespace bgfx
 			BX_ASSERT(0 == (_flags & BGFX_BUFFER_COMPUTE_WRITE), "Can't initialize compute write buffer from CPU.");
 
 			const uint32_t indexSize = 0 == (_flags & BGFX_BUFFER_INDEX32) ? 2 : 4;
-			DynamicIndexBufferHandle handle = createDynamicIndexBuffer(_mem->size/indexSize, _flags);
+			DynamicIndexBufferHandle handle = createDynamicIndexBufferLocked(_mem->size/indexSize, _flags);
 
 			if (!isValid(handle) )
 			{
@@ -6715,7 +6727,7 @@ namespace bgfx
 				return BGFX_INVALID_HANDLE;
 			}
 
-			update(handle, 0, _mem);
+			updateLocked(handle, 0, _mem);
 
 			return handle;
 		}
@@ -6723,7 +6735,11 @@ namespace bgfx
 		BGFX_API_FUNC(void update(DynamicIndexBufferHandle _handle, uint32_t _startIndex, const Memory* _mem) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			updateLocked(_handle, _startIndex, _mem);
+		}
 
+		void updateLocked(DynamicIndexBufferHandle _handle, uint32_t _startIndex, const Memory* _mem)
+		{
 			BGFX_CHECK_HANDLE("updateDynamicIndexBuffer", m_dynamicIndexBufferHandle, _handle);
 
 			DynamicIndexBuffer& dib = m_dynamicIndexBuffers[_handle.idx];
@@ -6784,7 +6800,7 @@ namespace bgfx
 		{
 			if (0 != (_dib.m_flags & BGFX_BUFFER_COMPUTE_READ_WRITE) )
 			{
-				destroyIndexBuffer(_dib.m_handle);
+				destroyIndexBufferLocked(_dib.m_handle);
 			}
 			else
 			{
@@ -6793,7 +6809,7 @@ namespace bgfx
 				for (uint64_t ptr = m_dynIndexBufferAllocator.removeUnused(); RangeAllocator::kInvalidBlock != ptr; ptr = m_dynIndexBufferAllocator.removeUnused() )
 				{
 					IndexBufferHandle handle = { uint16_t(ptr >> 32) };
-					destroyIndexBuffer(handle);
+					destroyIndexBufferLocked(handle);
 				}
 			}
 		}
@@ -6866,7 +6882,11 @@ namespace bgfx
 		BGFX_API_FUNC(DynamicVertexBufferHandle createDynamicVertexBuffer(uint32_t _num, const VertexLayout& _layout, uint16_t _flags) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return createDynamicVertexBufferLocked(_num, _layout, _flags);
+		}
 
+		DynamicVertexBufferHandle createDynamicVertexBufferLocked(uint32_t _num, const VertexLayout& _layout, uint16_t _flags)
+		{
 			VertexLayoutHandle layoutHandle = findOrCreateVertexLayout(_layout);
 			if (!isValid(layoutHandle) )
 			{
@@ -6915,7 +6935,7 @@ namespace bgfx
 			BX_ASSERT(0 == (_flags & BGFX_BUFFER_COMPUTE_WRITE), "Can't initialize compute write buffer from CPU.");
 
 			uint32_t numVertices = _mem->size/_layout.m_stride;
-			DynamicVertexBufferHandle handle = createDynamicVertexBuffer(numVertices, _layout, _flags);
+			DynamicVertexBufferHandle handle = createDynamicVertexBufferLocked(numVertices, _layout, _flags);
 
 			if (!isValid(handle) )
 			{
@@ -6923,7 +6943,7 @@ namespace bgfx
 				return BGFX_INVALID_HANDLE;
 			}
 
-			update(handle, 0, _mem);
+			updateLocked(handle, 0, _mem);
 
 			return handle;
 		}
@@ -6931,7 +6951,11 @@ namespace bgfx
 		BGFX_API_FUNC(void update(DynamicVertexBufferHandle _handle, uint32_t _startVertex, const Memory* _mem) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			updateLocked(_handle, _startVertex, _mem);
+		}
 
+		void updateLocked(DynamicVertexBufferHandle _handle, uint32_t _startVertex, const Memory* _mem)
+		{
 			BGFX_CHECK_HANDLE("updateDynamicVertexBuffer", m_dynamicVertexBufferHandle, _handle);
 
 			DynamicVertexBuffer& dvb = m_dynamicVertexBuffers[_handle.idx];
@@ -6995,7 +7019,7 @@ namespace bgfx
 		{
 			if (0 != (_dvb.m_flags & BGFX_BUFFER_COMPUTE_READ_WRITE) )
 			{
-				destroyVertexBuffer(_dvb.m_handle);
+				destroyVertexBufferLocked(_dvb.m_handle);
 			}
 			else
 			{
@@ -7004,7 +7028,7 @@ namespace bgfx
 				for (uint64_t ptr = m_dynVertexBufferAllocator.removeUnused(); RangeAllocator::kInvalidBlock != ptr; ptr = m_dynVertexBufferAllocator.removeUnused() )
 				{
 					VertexBufferHandle handle = { uint16_t(ptr >> 32) };
-					destroyVertexBuffer(handle);
+					destroyVertexBufferLocked(handle);
 				}
 			}
 		}
@@ -7334,7 +7358,11 @@ namespace bgfx
 		BGFX_API_FUNC(uint32_t getAvailTransientIndexBuffer(uint32_t _num, bool _index32) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return getAvailTransientIndexBufferLocked(_num, _index32);
+		}
 
+		uint32_t getAvailTransientIndexBufferLocked(uint32_t _num, bool _index32)
+		{
 			const bool isIndex16     = !_index32;
 			const uint16_t indexSize = isIndex16 ? 2 : 4;
 			return transientGetAvail(m_submit->m_transientIb, _num, indexSize, true);
@@ -7343,7 +7371,11 @@ namespace bgfx
 		BGFX_API_FUNC(uint32_t getAvailTransientVertexBuffer(uint32_t _num, uint16_t _stride) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return getAvailTransientVertexBufferLocked(_num, _stride);
+		}
 
+		uint32_t getAvailTransientVertexBufferLocked(uint32_t _num, uint16_t _stride)
+		{
 			return transientGetAvail(m_submit->m_transientVb, _num, _stride, false);
 		}
 
@@ -7395,7 +7427,11 @@ namespace bgfx
 		BGFX_API_FUNC(void allocTransientIndexBuffer(TransientIndexBuffer* _tib, uint32_t _num, bool _index32) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			allocTransientIndexBufferLocked(_tib, _num, _index32);
+		}
 
+		void allocTransientIndexBufferLocked(TransientIndexBuffer* _tib, uint32_t _num, bool _index32)
+		{
 			const bool isIndex16     = !_index32;
 			const uint16_t indexSize = isIndex16 ? 2 : 4;
 			uint32_t offset;
@@ -7474,7 +7510,11 @@ namespace bgfx
 		BGFX_API_FUNC(void allocTransientVertexBuffer(TransientVertexBuffer* _tvb, uint32_t _num, VertexLayoutHandle _layoutHandle, uint16_t _stride) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			allocTransientVertexBufferLocked(_tvb, _num, _layoutHandle, _stride);
+		}
 
+		void allocTransientVertexBufferLocked(TransientVertexBuffer* _tvb, uint32_t _num, VertexLayoutHandle _layoutHandle, uint16_t _stride)
+		{
 			uint32_t offset;
 			const TransientBufferChunk& chunk = transientAlloc(m_submit->m_transientVb, _num, _stride, g_caps.limits.minTransientVbSize, false, offset);
 
@@ -7717,7 +7757,7 @@ namespace bgfx
 				if (PredefinedUniform::Count == predefined
 				&&  UniformType::End != UniformType::Enum(type) )
 				{
-					const UniformHandle uniform = createUniform(name, UniformFreq::Count, UniformType::Enum(type), num);
+					const UniformHandle uniform = createUniformLocked(name, UniformFreq::Count, UniformType::Enum(type), num);
 					uniforms[sr.m_num] = uniform;
 					sr.m_num++;
 
@@ -7845,7 +7885,7 @@ namespace bgfx
 				{
 					for (uint32_t ii = 0, num = sr.m_num; ii < num; ++ii)
 					{
-						destroyUniform(sr.m_uniforms[ii]);
+						destroyUniformLocked(sr.m_uniforms[ii]);
 					}
 
 					bx::freePtr(sr.m_uniforms);
@@ -8030,7 +8070,11 @@ namespace bgfx
 		BGFX_API_FUNC(TextureHandle createTexture(const Memory* _mem, uint64_t _flags, uint8_t _skip, TextureInfo* _info, BackbufferRatio::Enum _ratio, bool _immutable, uint64_t _external) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return createTextureLocked(_mem, _flags, _skip, _info, _ratio, _immutable, _external);
+		}
 
+		TextureHandle createTextureLocked(const Memory* _mem, uint64_t _flags, uint8_t _skip, TextureInfo* _info, BackbufferRatio::Enum _ratio, bool _immutable, uint64_t _external)
+		{
 			TextureInfo ti;
 			if (NULL == _info)
 			{
@@ -8162,7 +8206,11 @@ namespace bgfx
 		BGFX_API_FUNC(void destroyTexture(TextureHandle _handle) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			destroyTextureLocked(_handle);
+		}
 
+		void destroyTextureLocked(TextureHandle _handle)
+		{
 			BGFX_CHECK_HANDLE("destroyTexture", m_textureHandle, _handle);
 
 			if (!isValid(_handle) )
@@ -8515,7 +8563,11 @@ namespace bgfx
 		BGFX_API_FUNC(FrameBufferHandle createFrameBuffer(uint8_t _num, const Attachment* _attachment, bool _destroyTextures) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return createFrameBufferLocked(_num, _attachment, _destroyTextures);
+		}
 
+		FrameBufferHandle createFrameBufferLocked(uint8_t _num, const Attachment* _attachment, bool _destroyTextures)
+		{
 			bx::ErrorAssert err;
 			isFrameBufferValid(_num, _attachment, &err);
 
@@ -8802,7 +8854,11 @@ namespace bgfx
 		BGFX_API_FUNC(void destroyFrameBuffer(FrameBufferHandle _handle) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			destroyFrameBufferLocked(_handle);
+		}
 
+		void destroyFrameBufferLocked(FrameBufferHandle _handle)
+		{
 			BGFX_CHECK_HANDLE("destroyFrameBuffer", m_frameBufferHandle, _handle);
 			bool ok = m_submit->free(_handle); BX_UNUSED(ok);
 			BX_ASSERT(ok, "Frame buffer handle %d is already destroyed!", _handle.idx);
@@ -8826,72 +8882,7 @@ namespace bgfx
 			}
 		}
 
-		BGFX_API_FUNC(TextureHandle allocTransientTexture(uint16_t _width, uint16_t _height, uint16_t _depth, bool _cubeMap, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags) )
-		{
-			BGFX_MUTEX_SCOPE(m_resourceApiLock);
-
-			BX_ASSERT(0 == (_flags & BGFX_TEXTURE_READ_BACK)
-				, "Transient texture can't be created with BGFX_TEXTURE_READ_BACK."
-				);
-			BX_ASSERT(0 != (_flags & (BGFX_TEXTURE_RT_MASK | BGFX_TEXTURE_COMPUTE_WRITE | BGFX_TEXTURE_BLIT_DST) )
-				, "Transient texture must be written to: BGFX_TEXTURE_RT*, BGFX_TEXTURE_COMPUTE_WRITE or BGFX_TEXTURE_BLIT_DST."
-				);
-
-			const uint32_t frameNum = m_submit->m_frameNum;
-
-			for (uint32_t ii = 0, num = m_transientTextures.getCount(); ii < num; ++ii)
-			{
-				TransientTexture& tt = m_transientTextures[ii];
-
-				if (frameNum   != tt.frameNum
-				&&  _width     == tt.width
-				&&  _height    == tt.height
-				&&  _depth     == tt.depth
-				&&  _cubeMap   == tt.cubeMap
-				&&  _hasMips   == tt.hasMips
-				&&  _numLayers == tt.numLayers
-				&&  _format    == tt.format
-				&&  _flags     == tt.flags)
-				{
-					tt.frameNum = frameNum;
-					m_textureRef[tt.handle.idx].m_transientFrame = frameNum;
-					return tt.handle;
-				}
-			}
-
-			const uint64_t flags = _flags | BGFX_TEXTURE_INTERNAL_TRANSIENT;
-
-			const TextureHandle handle = _cubeMap
-				? bgfx::createTextureCube(_width, _hasMips, _numLayers, _format, flags)
-				: 0 < _depth
-				? bgfx::createTexture3D(_width, _height, _depth, _hasMips, _format, flags)
-				: bgfx::createTexture2D(_width, _height, _hasMips, _numLayers, _format, flags)
-				;
-
-			if (isValid(handle) )
-			{
-				TextureRef& ref = m_textureRef[handle.idx];
-				ref.m_transient      = true;
-				ref.m_transientFrame = frameNum;
-				m_transientTextureBits.set(handle.idx, true);
-
-				m_transientTextures.add(
-					{
-						.handle    = handle,
-						.frameNum  = frameNum,
-						.width     = _width,
-						.height    = _height,
-						.depth     = _depth,
-						.numLayers = _numLayers,
-						.format    = _format,
-						.flags     = _flags,
-						.cubeMap   = _cubeMap,
-						.hasMips   = _hasMips,
-					});
-			}
-
-			return handle;
-		}
+		BGFX_API_FUNC(TextureHandle allocTransientTexture(uint16_t _width, uint16_t _height, uint16_t _depth, bool _cubeMap, bool _hasMips, uint16_t _numLayers, TextureFormat::Enum _format, uint64_t _flags) );
 
 		static bool isAttachmentEqual(const Attachment& _a, const Attachment& _b)
 		{
@@ -8939,7 +8930,7 @@ namespace bgfx
 				}
 			}
 
-			const FrameBufferHandle handle = createFrameBuffer(_num, _attachment, false);
+			const FrameBufferHandle handle = createFrameBufferLocked(_num, _attachment, false);
 
 			if (isValid(handle) )
 			{
@@ -8970,7 +8961,7 @@ namespace bgfx
 				if (_all
 				|| (0 != keepFrames && frameNum - tfb.frameNum > keepFrames) )
 				{
-					destroyFrameBuffer(tfb.handle);
+					destroyFrameBufferLocked(tfb.handle);
 					m_transientFrameBuffers.remove(ii, bx::kOrdered);
 					--num;
 					continue;
@@ -8987,7 +8978,7 @@ namespace bgfx
 				|| (0 != keepFrames && frameNum - tt.frameNum > keepFrames) )
 				{
 					m_transientTextureBits.set(tt.handle.idx, false);
-					destroyTexture(tt.handle);
+					destroyTextureLocked(tt.handle);
 					m_transientTextures.remove(ii, bx::kOrdered);
 					--num;
 					continue;
@@ -9000,7 +8991,11 @@ namespace bgfx
 		BGFX_API_FUNC(UniformHandle createUniform(const char* _name, UniformFreq::Enum _freq, UniformType::Enum _type, uint16_t _num) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			return createUniformLocked(_name, _freq, _type, _num);
+		}
 
+		UniformHandle createUniformLocked(const char* _name, UniformFreq::Enum _freq, UniformType::Enum _type, uint16_t _num)
+		{
 			{
 				bx::ErrorAssert err;
 				isIdentifierValid(_name, &err);
@@ -9103,7 +9098,11 @@ namespace bgfx
 		BGFX_API_FUNC(void destroyUniform(UniformHandle _handle) )
 		{
 			BGFX_MUTEX_SCOPE(m_resourceApiLock);
+			destroyUniformLocked(_handle);
+		}
 
+		void destroyUniformLocked(UniformHandle _handle)
+		{
 			BGFX_CHECK_HANDLE("destroyUniform", m_uniformHandle, _handle);
 
 			UniformRef& uniform = m_uniformRef[_handle.idx];
