@@ -419,10 +419,10 @@ namespace bgfx
 				case PredefinedUniform::ViewRect:
 					{
 						float frect[4];
-						frect[0] = m_rect.m_x;
-						frect[1] = m_rect.m_y;
-						frect[2] = m_rect.m_width;
-						frect[3] = m_rect.m_height;
+						frect[0] = _renderView.m_rect.m_x;
+						frect[1] = _renderView.m_rect.m_y;
+						frect[2] = _renderView.m_rect.m_width;
+						frect[3] = _renderView.m_rect.m_height;
 
 						_renderer->setShaderUniform4f(flags
 							, predefined.m_loc
@@ -435,8 +435,8 @@ namespace bgfx
 				case PredefinedUniform::ViewTexel:
 					{
 						float frect[4];
-						frect[0] = 1.0f/float(m_rect.m_width);
-						frect[1] = 1.0f/float(m_rect.m_height);
+						frect[0] = 1.0f/float(_renderView.m_rect.m_width);
+						frect[1] = 1.0f/float(_renderView.m_rect.m_height);
 						// .zw = the view's viewport depth range [minDepth, maxDepth], for
 						// shaders that clamp a written depth (WebGPU @builtin(frag_depth)).
 						frect[2] = _renderView.m_minDepth;
