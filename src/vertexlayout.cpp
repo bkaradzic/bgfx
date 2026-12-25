@@ -391,8 +391,8 @@ namespace bgfx
 			}
 		}
 
-		_layout.end();
 		_layout.m_stride = stride;
+		_layout.end();
 
 		return total;
 	}
