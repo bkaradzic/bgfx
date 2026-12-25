@@ -1982,33 +1982,21 @@ namespace bgfx { namespace gl
 			case TextureFormat::RGBA8:
 				return !_srgb;
 
-			// EXT_color_buffer_float renderbuffer formats
 			case TextureFormat::R16F:
 			case TextureFormat::RG16F:
+			case TextureFormat::RGBA16F:
+				return !_srgb
+					&& (emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_float")
+					||  emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_half_float") )
+					;
+
 			case TextureFormat::R32F:
 			case TextureFormat::RG32F:
-			case TextureFormat::RG11B10F:
-				if (_writeOnly)
-				{
-					return emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_float");
-				}
-
-				return !_srgb;
-
-			case TextureFormat::RGBA16F:
-				if (_writeOnly && emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_half_float") )
-				{
-					return true;
-				}
-				[[fallthrough]];
-
 			case TextureFormat::RGBA32F:
-				if (_writeOnly)
-				{
-					return emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_float") || emscripten_webgl_enable_extension(ctx, "WEBGL_color_buffer_float");
-				}
-
-				return !_srgb;
+			case TextureFormat::RG11B10F:
+				return !_srgb
+					&& emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_float")
+					;
 
 			case TextureFormat::D24:
 			case TextureFormat::D24S8:
