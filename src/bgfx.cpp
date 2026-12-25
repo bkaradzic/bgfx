@@ -312,8 +312,8 @@ namespace bgfx
 
 	const View& Frame::view(ViewId _id) const
 	{
-		const uint32_t word = _id / 64;
-		const uint64_t bit  = UINT64_C(1) << (_id & 63);
+		const uint32_t word = _id >> kViewUsedWordShift;
+		const uint64_t bit  = UINT64_C(1) << (_id & kViewUsedWordMask);
 		const uint64_t used = m_viewUsed[word];
 
 		if (0 == (used & bit) )
@@ -3656,7 +3656,7 @@ namespace bgfx
 			m_latencySleep = 0;
 		}
 
-		m_uniformCache.frame(m_submit->m_uniformCacheFrame);
+		m_uniformCache.frame(m_submit->m_uniformCacheFrame, m_submit->m_viewUsed);
 
 		static_assert(bx::isTriviallyCopyable<View>(), "Must be memcopyiable...");
 		for (uint32_t ww = 0, num = 0; ww < kViewUsedWords; ++ww)
@@ -3665,13 +3665,13 @@ namespace bgfx
 
 			if (0 != bits)
 			{
-				const View* src = m_view.find(ww*64);
+				const View* src = m_view.find(ww*kViewUsedWordBits);
 				View*       dst = &m_submit->m_view[num];
 
 				while (0 != bits)
 				{
 					const uint32_t bit   = bx::countTrailingZeros(bits);
-					const ViewId   id    = ViewId(ww*64 + bit);
+					const ViewId   id    = ViewId(ww*kViewUsedWordBits + bit);
 					const ViewId   order = m_viewOrder[id];
 					bits &= bits - 1;
 

@@ -277,7 +277,10 @@ namespace bgfx
 	static constexpr uint32_t kMatrixBlock       = BGFX_CONFIG_MATRIX_BLOCK;
 	static constexpr uint32_t kRectBlock         = BGFX_CONFIG_RECT_BLOCK;
 	static constexpr uint32_t kViewBlock         = BGFX_CONFIG_VIEW_BLOCK;
-	static constexpr uint32_t kViewUsedWords     = bx::alignUp(BGFX_CONFIG_MAX_VIEWS, 64)/64;
+	static constexpr uint32_t kViewUsedWordShift = 6;
+	static constexpr uint32_t kViewUsedWordBits  = 1<<kViewUsedWordShift;
+	static constexpr uint32_t kViewUsedWordMask  = kViewUsedWordBits-1;
+	static constexpr uint32_t kViewUsedWords     = bx::alignUp(BGFX_CONFIG_MAX_VIEWS, kViewUsedWordBits)/kViewUsedWordBits;
 
 	inline uint32_t alignDrawCalls(uint32_t _num)
 	{
@@ -4878,7 +4881,7 @@ namespace bgfx
 
 		BX_FORCE_INLINE void markViewUsed(ViewId _id, ViewStatsType::Enum _type)
 		{
-			m_viewUsed[_type][uint32_t(_id) >> 6] |= uint64_t(1) << (_id & 0x3f);
+			m_viewUsed[_type][uint32_t(_id) >> kViewUsedWordShift] |= uint64_t(1) << (_id & kViewUsedWordMask);
 		}
 
 		void end(bool _finalize)
@@ -5797,7 +5800,7 @@ namespace bgfx
 			}
 		}
 
-		void frame(UniformCacheFrame& _outUniformCacheFrame)
+		void frame(UniformCacheFrame& _outUniformCacheFrame, const uint64_t* _viewUsed)
 		{
 			_outUniformCacheFrame.resize(
 				  m_uniformKeyHashMap.getCount()
@@ -5811,6 +5814,15 @@ namespace bgfx
 			uint32_t num = 0;
 			for (UniformKeyHashMap::Iterator itKey = m_uniformKeyHashMap.begin(), itEnd = m_uniformKeyHashMap.end(); itKey != itEnd; ++itKey)
 			{
+				UniformCacheKey key;
+				key.decode(uint64_t(itKey.getKey() )<<32);
+
+				if (UINT16_MAX != key.m_view
+				&&  0 == (_viewUsed[key.m_view>>kViewUsedWordShift] & (UINT64_C(1)<<(key.m_view&kViewUsedWordMask) ) ) )
+				{
+					continue;
+				}
+
 				const UniformCacheEntry* entry = m_uniformEntryMap.find(itKey.getValue() );
 				BX_ASSERT(NULL != entry
 					, "Couldn't find uniform cache entry for key 0x%d, hash 0x%x!"
@@ -5821,8 +5833,6 @@ namespace bgfx
 				const uint32_t offset = entry->offset;
 				const uint16_t size   = entry->size;
 
-				UniformCacheKey key;
-				key.decode(uint64_t(itKey.getKey() )<<32);
 				key.m_size = size;
 
 				const uint32_t* remapped = offsetRemap.find(offset);
