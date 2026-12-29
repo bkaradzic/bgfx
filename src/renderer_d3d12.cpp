@@ -7249,9 +7249,11 @@ namespace bgfx { namespace d3d12
 		if (UINT32_MAX == m_minIndirect
 		&&  0 == (_draw.m_stateFlags & BGFX_STATE_INTERNAL_OCCLUSION_QUERY) )
 		{
-			if (m_current.cbv != _cbv)
+			if (m_current.cbv != _cbv
+			||  m_current.cbf != _cbf)
 			{
 				m_current.cbv = _cbv;
+				m_current.cbf = _cbf;
 				_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBV, _cbv);
 				_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBF, _cbf);
 			}
@@ -7446,9 +7448,11 @@ namespace bgfx { namespace d3d12
 					for (uint32_t ii = 0; ii < num; ++ii)
 					{
 						const DrawIndirectCommand& cmd = cmds[ii];
-						if (m_current.cbv != cmd.cbv)
+						if (m_current.cbv != cmd.cbv
+						||  m_current.cbf != cmd.cbf)
 						{
 							m_current.cbv = cmd.cbv;
+							m_current.cbf = cmd.cbf;
 							_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBV, cmd.cbv);
 							_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBF, cmd.cbf);
 						}
@@ -7477,9 +7481,11 @@ namespace bgfx { namespace d3d12
 					for (uint32_t ii = 0; ii < num; ++ii)
 					{
 						const DrawIndexedIndirectCommand& cmd = cmds[ii];
-						if (m_current.cbv != cmd.cbv)
+						if (m_current.cbv != cmd.cbv
+						||  m_current.cbf != cmd.cbf)
 						{
 							m_current.cbv = cmd.cbv;
+							m_current.cbf = cmd.cbf;
 							_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBV, cmd.cbv);
 							_commandList->SetGraphicsRootConstantBufferView(RenderRp::CBF, cmd.cbf);
 						}
