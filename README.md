@@ -754,6 +754,17 @@ highlight reconstruction, and many more.
 
 ![SilverNode in the Develop module](https://silvernode.io/img/screenshots/develop-hero.webp)
 
+## BornRok
+
+https://github.com/uaOpenKore/BornRok - BornRok is an open source (GPL-3)
+cross-platform Ragnarok Online client written in C++20. It draws the original
+2D sprites in 3D maps with modern lighting: relief on walls and sprites, water
+reflections, live sun shadows and grass. bgfx does all the rendering, on Windows,
+Linux, macOS and Android, for x64 and ARM64.
+
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/7bea8230-c483-4b55-a12f-82c32625a2cb" />
+
+
 
 [License (BSD 2-clause)](https://bkaradzic.github.io/bgfx/license.html)
 -----------------------------------------------------------------------
