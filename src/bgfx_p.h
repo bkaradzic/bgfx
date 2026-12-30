@@ -8512,8 +8512,8 @@ namespace bgfx
 					const uint32_t blockW = bx::max<uint32_t>(1, blockInfo.blockWidth);
 					const uint32_t blockH = bx::max<uint32_t>(1, blockInfo.blockHeight);
 
-					rectPitch = bx::max<uint32_t>(1, bx::alignUp(_width,  blockW)/blockW) * blockInfo.blockSize;
-					numRows   = bx::max<uint32_t>(1, bx::alignUp(_height, blockH)/blockH);
+					rectPitch = bx::max<uint32_t>(1, bx::strideAlign(_width,  blockW)/blockW) * blockInfo.blockSize;
+					numRows   = bx::max<uint32_t>(1, bx::strideAlign(_height, blockH)/blockH);
 				}
 
 				const uint32_t srcPitch  = UINT16_MAX == _pitch ? rectPitch : _pitch;

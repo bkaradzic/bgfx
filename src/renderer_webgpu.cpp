@@ -5812,8 +5812,8 @@ WGPU_IMPORT
 				.dimension = dimension,
 				.size =
 				{
-					.width  = m_width,
-					.height = m_height,
+					.width  = compressed ? bx::strideAlign(m_width,  blockInfo.blockWidth)  : m_width,
+					.height = compressed ? bx::strideAlign(m_height, blockInfo.blockHeight) : m_height,
 					.depthOrArrayLayers = depthOrArrayLayers,
 				},
 				.format          = m_fmt,
@@ -7941,8 +7941,8 @@ WGPU_IMPORT
 					.dimension       = is3D ? WGPUTextureDimension_3D : WGPUTextureDimension_2D,
 					.size            =
 					{
-						.width              = bx::alignUp(uint32_t(blit.m_width),  uint32_t(blockInfo.blockWidth) ),
-						.height             = bx::alignUp(uint32_t(blit.m_height), uint32_t(blockInfo.blockHeight) ),
+						.width              = bx::strideAlign(uint32_t(blit.m_width),  uint32_t(blockInfo.blockWidth) ),
+						.height             = bx::strideAlign(uint32_t(blit.m_height), uint32_t(blockInfo.blockHeight) ),
 						.depthOrArrayLayers = depth,
 					},
 					.format          = src.m_fmt,
@@ -7994,6 +7994,78 @@ WGPU_IMPORT
 					);
 
 				wgpuRelease(temp);
+				continue;
+			}
+
+			const bimg::TextureFormat::Enum format = bimg::TextureFormat::Enum(src.m_textureFormat);
+			const bimg::ImageBlockInfo& blockInfo  = bimg::getBlockInfo(format);
+			const uint32_t srcMipWidth  = bx::max<uint32_t>(1, src.m_width  >> blit.m_srcMip);
+			const uint32_t srcMipHeight = bx::max<uint32_t>(1, src.m_height >> blit.m_srcMip);
+			const bool subBlock = true
+				&& bimg::isCompressed(format)
+				&& !is3D
+				&& (srcMipWidth  < blockInfo.blockWidth
+				||  srcMipHeight < blockInfo.blockHeight)
+				;
+
+			if (subBlock)
+			{
+				const uint32_t numBlocksX = (blit.m_width  + blockInfo.blockWidth  - 1) / blockInfo.blockWidth;
+				const uint32_t numBlocksY = (blit.m_height + blockInfo.blockHeight - 1) / blockInfo.blockHeight;
+				const uint32_t rowPitch   = bx::alignUp(numBlocksX * blockInfo.blockSize, 256);
+
+				const WGPUBufferDescriptor stagingDesc =
+				{
+					.nextInChain      = NULL,
+					.label            = toWGPUStringView("blit staging"),
+					.usage            = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst,
+					.size             = rowPitch * numBlocksY * depth,
+					.mappedAtCreation = false,
+				};
+
+				WGPUBuffer staging = WGPU_CHECK(wgpuDeviceCreateBuffer(m_device, &stagingDesc) );
+
+				const WGPUTexelCopyBufferInfo stagingInfo =
+				{
+					.layout =
+					{
+						.offset       = 0,
+						.bytesPerRow  = rowPitch,
+						.rowsPerImage = numBlocksY,
+					},
+					.buffer = staging,
+				};
+
+				const WGPUExtent3D copySize =
+				{
+					.width              = blit.m_width,
+					.height             = blit.m_height,
+					.depthOrArrayLayers = depth,
+				};
+
+				m_cmd.copyTextureToBuffer(
+					{
+						.texture  = src.m_texture,
+						.mipLevel = blit.m_srcMip,
+						.origin   = { .x = blit.m_srcX, .y = blit.m_srcY, .z = blit.m_srcZ },
+						.aspect   = WGPUTextureAspect_All,
+					},
+					stagingInfo,
+					copySize
+					);
+
+				m_cmd.copyBufferToTexture(
+					stagingInfo,
+					{
+						.texture  = dst.m_texture,
+						.mipLevel = blit.m_dstMip,
+						.origin   = { .x = blit.m_dstX, .y = blit.m_dstY, .z = blit.m_dstZ },
+						.aspect   = WGPUTextureAspect_All,
+					},
+					copySize
+					);
+
+				wgpuRelease(staging);
 				continue;
 			}
 
