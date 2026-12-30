@@ -78,7 +78,6 @@ namespace bgfx { namespace vk
 
 #		define BGFX_ANDROID_IMPORT                                    \
 			BGFX_ANDROID_FUNC(AHardwareBuffer_describe);               \
-			BGFX_ANDROID_FUNC(AHardwareBuffer_getId);                  \
 
 	struct MediaNdk
 	{
@@ -89,6 +88,7 @@ BGFX_ANDROID_IMPORT
 #		undef BGFX_ANDROID_FUNC
 #		undef BGFX_MEDIANDK_FUNC
 
+		int             (*AHardwareBuffer_getId)(const AHardwareBuffer*, uint64_t*); // API 31
 		media_status_t  (*AMediaCodecStore_findNextDecoderForFormat)(const AMediaFormat*, const MediaCodecInfo**);
 		const char*     (*AMediaCodecInfo_getCanonicalName)(const MediaCodecInfo*);
 		int32_t         (*AMediaCodecInfo_getMediaCodecInfoType)(const MediaCodecInfo*);
@@ -136,6 +136,9 @@ BGFX_ANDROID_IMPORT
 
 #		undef BGFX_ANDROID_FUNC
 #		undef BGFX_MEDIANDK_FUNC
+
+		s_ndk.AHardwareBuffer_getId = bx::dlsym<decltype(s_ndk.AHardwareBuffer_getId)>(s_ndk.android, "AHardwareBuffer_getId");
+		imported &= NULL != s_ndk.AHardwareBuffer_getId;
 
 		s_ndk.AMediaCodecStore_findNextDecoderForFormat = bx::dlsym<decltype(s_ndk.AMediaCodecStore_findNextDecoderForFormat)>(s_ndk.mediandk, "AMediaCodecStore_findNextDecoderForFormat");
 		s_ndk.AMediaCodecInfo_getCanonicalName          = bx::dlsym<decltype(s_ndk.AMediaCodecInfo_getCanonicalName)         >(s_ndk.mediandk, "AMediaCodecInfo_getCanonicalName");
