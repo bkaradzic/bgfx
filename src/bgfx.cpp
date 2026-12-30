@@ -5864,7 +5864,7 @@ namespace bgfx
 		const uint32_t numSlices = bx::max<uint32_t>(1, clampRegionExtent(regionDepth, _texture.z, _texture.depth) );
 
 		rowPitch   = bx::alignUp(calcTextureRegionPitch(format, width), limits.blitRowPitchAlign);
-		slicePitch = bx::alignUp(rowPitch*numRows, bx::lcm(rowPitch, limits.blitOffsetAlign) );
+		slicePitch = bx::strideAlign(rowPitch*numRows, bx::lcm(rowPitch, limits.blitOffsetAlign) );
 		offset     = bx::alignUp(offset, limits.blitOffsetAlign);
 		size       = slicePitch*(numSlices - 1) + rowPitch*numRows;
 	}
