@@ -167,15 +167,16 @@ Vertex Shader Attributes
 
 In ``varying.def.sc``, instance buffer input must use ``i_dataN`` as identifier where ``N`` is the index
 of the attribute in the buffer. Type must be ``vec4``, and the stride must be multiple of 16.
-The semantic must be ``TEXCOORDN`` with a decreasing index starting from ``TEXCOORD7``.
+The semantic must be ``TEXCOORDN`` with a decreasing index starting from ``TEXCOORD31``
+(``BGFX_CONFIG_INSTANCE_DATA_FIRST_TEXCOORD``). Direct3D binds instance data by this index.
 
 ::
 
-  vec4 i_data0 : TEXCOORD7;
-  vec4 i_data1 : TEXCOORD6;
-  vec4 i_data2 : TEXCOORD5;
-  vec4 i_data3 : TEXCOORD4;
-  vec4 i_data4 : TEXCOORD3;
+  vec4 i_data0 : TEXCOORD31;
+  vec4 i_data1 : TEXCOORD30;
+  vec4 i_data2 : TEXCOORD29;
+  vec4 i_data3 : TEXCOORD28;
+  vec4 i_data4 : TEXCOORD27;
 
 Fragment Shader Outputs
 ~~~~~~~~~~~~~~~~~~~~~~~
